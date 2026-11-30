@@ -15,9 +15,10 @@ from sqlalchemy.orm import session
 from sqlalchemy.orm import mapper
 import logging
 
-__version__ = "1.34.06" \
-""  # rule names (name= on constraints and events)
+__version__ = "1.34.07" \
+""  # insert_parent by a unique (natural) key
 ''' notes
+1.34.07 - insert_parent (and parent lookup generally) when the relationship joins on columns that are not the parent's primary key - eg a summary keyed by an application-generated id and identified by a unique natural key (Openbravo C_ORDERTAX: id c_ordertax_id, unique (c_order_id, c_tax_id)), the relationship declared in the model on the natural key. The parent is found by those columns (a parent inserted earlier in the transaction, else a query); the new parent's id comes from its column default. Was: session.get() raised "Incorrect number of values in identifier". Test: examples/insert_parent_unique_key.
 1.34.06 - rule names: optional name= on Rule.constraint, commit_constraint and the four row events (default: the calling function's name; none for a lambda); derivations are named by their column. rule.get_name() returns <Table>.<name>. A duplicate declared name on one table fails activation. The name shows in the logic log: "Constraint Customer.credit_limit_check" in Rules Used, "Constraint Failure (Customer.credit_limit_check): ...", and a declared event name after "RowEvent Order.fn()". Test: examples/rule_names.
 1.34.05 - insert_parent: reuse a parent inserted earlier in the same transaction (was: UNIQUE constraint failed); create a missing parent on reparent without a parent_check rule (was: Missing Adopting Parent)
 1.34.04 - SQLAlchemy compatibility updates

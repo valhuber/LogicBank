@@ -355,6 +355,21 @@ class LogicRow:
                     get_args["populate_existing"] = True
             if all(each is None for each in parent_key.values()):
                 parent_row = None  # a null FK has no parent; session.get() would warn "fully NULL primary key identity"
+            elif {col.name for col in role_def.mapper.primary_key} != set(parent_key):
+                # The relationship joins on a unique (natural) key, not the parent's primary key - eg a
+                # summary keyed by an application-generated id (Openbravo C_ORDERTAX: id c_ordertax_id,
+                # unique (c_order_id, c_tax_id)). session.get() takes only the primary key, so: a parent
+                # inserted earlier in this transaction (pending, not found by a query), else a query.
+                parent_row = self._pending_inserted_parent(parent_class, role_def.local_remote_pairs, from_row=row)
+                if parent_row is None:
+                    natural_key = {role_def.mapper.get_property_by_column(each_parent_col).key:
+                                   parent_key[each_parent_col.name]
+                                   for each_child_col, each_parent_col in role_def.local_remote_pairs}
+                    with self.session.no_autoflush:
+                        query = self.session.query(parent_class).filter_by(**natural_key)
+                        if use_locking_read:
+                            query = query.with_for_update()
+                        parent_row = query.one_or_none()
             else:
                 parent_row = self.session.get(parent_class, parent_key, **get_args)
             if self.ins_upd_dlt == "upd" or debug_set_parents_for_inserts:  # eg, add order - don't tell sqlalchemy to add cust
@@ -968,10 +983,11 @@ class LogicRow:
                     break
         return has_inserted_parent
 
-    def _pending_inserted_parent(self, parent_class, local_remote_pairs) -> object:
+    def _pending_inserted_parent(self, parent_class, local_remote_pairs, from_row=None) -> object:
         """A parent row of parent_class with this child's FK values, inserted earlier in this transaction (pending in
         session.new, so not yet found by a query) - else None.  See _is_inserted_parent."""
-        key_values = [(each_parent_column.name, getattr(self.row, each_child_column.name))
+        row = self.row if from_row is None else from_row
+        key_values = [(each_parent_column.name, getattr(row, each_child_column.name))
                       for each_child_column, each_parent_column in local_remote_pairs]
         candidates = list(self.session.new)   # added by the client
         if self.row_sets is not None:         # inserted by logic in this flush (e.g. insert_parent) - not yet in session.new
