@@ -5,8 +5,8 @@ insert_parent where the parent's primary key is NOT the key the child joins on.
 The parent is a group-by summary keyed by an application-generated id (a "surrogate" key, here a 32-character
 UUID), and identified by a unique natural key (order_ref, tax). The child has no column holding the parent's id;
 the relationship joins on the natural key, and is declared in the model only (no foreign key in the schema).
-This is the shape of most enterprise legacy schemas - eg Openbravo C_ORDERTAX (id c_ordertax_id, unique on
-(c_order_id, c_tax_id)), summed from C_ORDERLINETAX.
+This is the shape of most enterprise legacy schemas - eg an order tax summary (id order_tax_id, unique on
+(order_id, tax_id)), summed from the order lines' tax rows.
 
 Before 1.34.07, insert_parent found the parent with session.get(<the child's join values>), which takes only the
 primary key: it raised "Incorrect number of values in identifier".

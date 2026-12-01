@@ -1,6 +1,7 @@
 import inspect
 from typing import Callable
 
+from sqlalchemy.orm.interfaces import MANYTOONE
 from sqlalchemy.orm import object_mapper, RelationshipProperty
 from sqlalchemy.orm.attributes import InstrumentedAttribute
 
@@ -300,7 +301,8 @@ class Aggregate(Derivation):
         found_attr = None
         for each_attr in child_attrs:
             if isinstance(each_attr, RelationshipProperty):
-                pass
+                if each_attr.direction != MANYTOONE:   # child -> parent only: a self-referencing table also has its
+                    continue                           # own child list here (1.34.10)
                 parent_class_nodal_name = each_attr.entity.class_
                 parent_class_name = self.get_class_name(parent_class_nodal_name)
                 if parent_class_name == self.table:

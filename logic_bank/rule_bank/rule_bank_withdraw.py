@@ -208,6 +208,8 @@ def get_referring_children(parent_logic_row: LogicRow) -> dict:
                                     parent_logic_row.__str__())
                 search_for_rew_parent = "row." + parent_role_name
                 for each_rule in child_table_rules:
+                    if isinstance(each_rule, Constraint) and getattr(each_rule, "_when_condition", None) is not None:
+                        continue  # transition constraint: a parent change is not a transition of the child (1.34.09)
                     if isinstance(each_rule, (Formula, Constraint)):  # eg, OrderDetail.ShippedDate
                         rule_text = each_rule.get_rule_text()  #        eg, row.OrderHeader.ShippedDate
                         if rule_text == 'row.Order.ShippedDate':
@@ -215,8 +217,11 @@ def get_referring_children(parent_logic_row: LogicRow) -> dict:
                         rule_words = rule_text.split()
                         for each_word in rule_words:
                             if each_word.startswith(search_for_rew_parent):
-                                rule_terms = each_word.split(".")
-                                if len(rule_terms) == 3:               # eg, row.OrderHeader.ShippedDate
+                                # trailing punctuation is not part of the name (eg "row.Order.ShippedDate)" at the end
+                                # of a lambda, or a comma); and the role must match exactly - "row.c_orderline.x" also
+                                # starts with "row.c_order". Both used to raise AttributeError on the parent's update.
+                                rule_terms = each_word.rstrip("),:;]}").split(".")
+                                if len(rule_terms) == 3 and rule_terms[1] == parent_role_name:  # eg, row.OrderHeader.ShippedDate
                                     # if parent_role_name not in parent_rules.referring_children:
                                     #    parent_rules.referring_children[parent_role_name] = ()
                                     parent_rules.referring_children[parent_logic_row.name].append(

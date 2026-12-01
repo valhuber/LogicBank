@@ -17,6 +17,19 @@ def before_commit(a_session: session):
     # logic_bank.logic_logger.debug(f'\nLogic Phase:\t\tBEFORE COMMIT(session={str(hex(id(a_session)))})          \t\t\t\t\t\t')
 
 
+def after_soft_rollback(a_session: session, previous_transaction):
+    """
+    Clear the RowEvent nesting guard (row_event.py, _lb_fired_events) on the session's rows after a rollback.
+
+    after_flush clears it, but a failed flush (eg, a constraint) never reaches after_flush: the guard stayed on the
+    row, and the next commit of the same row instance silently skipped its events ("Event nesting suppressed").
+    1.34.09.
+    """
+    for each_row in list(a_session.identity_map.values()) + list(a_session.new):
+        if hasattr(each_row, '_lb_fired_events'):
+            del each_row._lb_fired_events
+
+
 def before_flush(a_session: session, a_flush_context, an_instances):
     """
     Logic Execution processes LogicRows: row and old_row

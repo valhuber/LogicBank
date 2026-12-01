@@ -357,8 +357,8 @@ class LogicRow:
                 parent_row = None  # a null FK has no parent; session.get() would warn "fully NULL primary key identity"
             elif {col.name for col in role_def.mapper.primary_key} != set(parent_key):
                 # The relationship joins on a unique (natural) key, not the parent's primary key - eg a
-                # summary keyed by an application-generated id (Openbravo C_ORDERTAX: id c_ordertax_id,
-                # unique (c_order_id, c_tax_id)). session.get() takes only the primary key, so: a parent
+                # summary keyed by an application-generated id (eg an order tax summary: id order_tax_id,
+                # unique (order_id, tax_id)). session.get() takes only the primary key, so: a parent
                 # inserted earlier in this transaction (pending, not found by a query), else a query.
                 parent_row = self._pending_inserted_parent(parent_class, role_def.local_remote_pairs, from_row=row)
                 if parent_row is None:
@@ -918,7 +918,11 @@ class LogicRow:
         """ execute constraints (throw error if one fails) """
         # self.log("constraints")
         constraint_rules = rule_bank_withdraw.rules_of_class(self, Constraint)
-        for each_constraint in constraint_rules:
+        # the row's own constraints first, then transition constraints (when_condition, 1.34.09): checks for an action
+        # (eg, completion) apply to a row that is otherwise valid - eg "cannot be inserted processed" wins over a
+        # completion check, whatever order the logic files load in. Each group keeps its declaration order.
+        transition = [each for each in constraint_rules if getattr(each, "_when_condition", None) is not None]
+        for each_constraint in [each for each in constraint_rules if each not in transition] + transition:
             each_constraint.execute(self)
 
     def _is_inserted_parent(self, relationship: sqlalchemy.orm.relationships) -> bool:

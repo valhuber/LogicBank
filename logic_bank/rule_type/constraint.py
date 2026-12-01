@@ -29,13 +29,15 @@ class AbstractConstraint(AbstractRule):
                  calling: Callable = None,
                  as_condition: object = None,  # str or lambda boolean expression
                  error_attributes: Sequence[InstrumentedAttribute] = None,
-                 name: str = None):
+                 name: str = None,
+                 when_condition: Callable = None):
         super(AbstractConstraint, self).__init__(validate)
         self._set_name(name, calling)
         # self.table = validate  # setter finds object
         self._error_msg = error_msg
         self._as_condition = as_condition
         self._calling = calling
+        self._when_condition = when_condition  # transition constraint: checked only when this was False (or new), now True
         self.error_attributes = error_attributes
         if calling is None and as_condition is None:
             msg = str(type(self).__name__) + " " + str(self) + " requires calling or as_expression"
@@ -78,10 +80,28 @@ class AbstractConstraint(AbstractRule):
             text = inspect.getsource(self._function)
         if not isinstance(text, str):
             text = inspect.getsource(text)  # lambda
+        if self._when_condition is not None and not isinstance(self._when_condition, str):
+            when_text = inspect.getsource(self._when_condition)
+            if when_text not in text:  # eg, a when_condition variable declared on its own line
+                text = when_text + "\n" + text
         return text
+
+    def is_transition(self, logic_row: LogicRow) -> bool:
+        """True if this constraint applies to this change: no when_condition, or it was False (or the row is new)
+        and is True now. A transition constraint ("on completion, the invoice has a payment method") is checked
+        only on the change that makes when_condition true, not on later changes of a row for which it stays true."""
+        if self._when_condition is None:
+            return True
+        now = self._when_condition(logic_row.row) == True
+        before = False
+        if logic_row.is_updated() and logic_row.old_row is not None:
+            before = self._when_condition(logic_row.old_row) == True
+        return now and not before
 
     def execute(self, logic_row: LogicRow):
         # logic_row.log(f'Constraint BEGIN {str(self)} on {str(logic_row)}')
+        if not self.is_transition(logic_row):
+            return
         if self._function is not None:
             value = self._function(row=logic_row.row, old_row=logic_row.old_row, logic_row=logic_row)
         else:

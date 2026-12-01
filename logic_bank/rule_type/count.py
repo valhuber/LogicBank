@@ -32,15 +32,20 @@ class Count(Aggregate):
         else:
             if derive.name in ['UnpaidOrderCount', 'UnitsShipped']:
                 debug_message = 'good breakpoint'
-            if child_role_name is not None and child_role_name != "":
-                self._child_role_name = child_role_name
-            else:
-                local_attrs = as_count_of._sa_class_manager.local_attrs  # child attrs...  TODO 'splain!
-                for each_local_attr in local_attrs:
-                    random_attr = local_attrs[each_local_attr]
-                    child_attrs = random_attr.parent.attrs
-                    break
+            local_attrs = as_count_of._sa_class_manager.local_attrs  # child attrs...  TODO 'splain!
+            for each_local_attr in local_attrs:
+                random_attr = local_attrs[each_local_attr]
+                child_attrs = random_attr.parent.attrs
+                break
+            # 1.34.10: an explicit child_role_name is resolved like an implicit one - it may name the parent's
+            # collection (eg EmployeeWorksForList) or the child's relationship (eg works_for_dept); both resolve to
+            # the collection name the engine matches on.  Was: stored as given, so the child's name never matched
+            # and the count was silently never adjusted.  An unknown name now fails activation.
+            self._child_role_name = child_role_name or ""
+            try:
                 self._child_role_name = self.get_child_role_name(child_attrs=child_attrs)
+            except Exception as e:
+                self._load_error = f"{e} (child_role_name: '{child_role_name}')" if child_role_name else str(e)
 
         rb = RuleBank()
         rb.deposit_rule(self)

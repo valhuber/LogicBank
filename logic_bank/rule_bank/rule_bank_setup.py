@@ -8,17 +8,20 @@ from sqlalchemy import inspect
 
 from logic_bank.rule_bank.rule_bank import RuleBank
 from logic_bank.rule_bank import rule_bank_withdraw
-from logic_bank.exec_trans_logic.listeners import before_flush, before_commit, after_flush
+from logic_bank.exec_trans_logic.listeners import before_flush, before_commit, after_flush, after_soft_rollback
 from logic_bank.rule_type import abstractrule
 from logic_bank.exceptions import LBCircularDependencyException
 from sqlalchemy.orm import session
 from sqlalchemy.orm import mapper
 import logging
 
-__version__ = "1.34.07" \
-""  # insert_parent by a unique (natural) key
+__version__ = "1.34.10" \
+""  # parent cascade: exact role match
 ''' notes
-1.34.07 - insert_parent (and parent lookup generally) when the relationship joins on columns that are not the parent's primary key - eg a summary keyed by an application-generated id and identified by a unique natural key (Openbravo C_ORDERTAX: id c_ordertax_id, unique (c_order_id, c_tax_id)), the relationship declared in the model on the natural key. The parent is found by those columns (a parent inserted earlier in the transaction, else a query); the new parent's id comes from its column default. Was: session.get() raised "Incorrect number of values in identifier". Test: examples/insert_parent_unique_key.
+1.34.10 - Allocate when the allocation is two rows (eg a payment line, and a detail under it pointing to the installment): the allocation row is linked to the recipient only when it has a relationship to the recipient's class; otherwise the allocator links it, and an allocator with 3 parameters receives the recipient. Allocate takes name=; an allocation row the allocator does not insert is discarded (it was saved empty); Allocate does not run for a provider being deleted (early events also run on delete, so it allocated a deleted payment). Rule.sum / Rule.count: an explicit child_role_name may be the parent's collection name or the child's relationship name (as Rule.copy takes); was: the child's name was stored as given, never matched, and the aggregate was silently never adjusted. An unknown name now fails activation. Tests: examples/allocate_two_rows, examples/multi_relns/tests/test_child_role_name_forms.py.
+1.34.09 - transition constraints: Rule.constraint(when_condition=lambda row: ...) is checked only on the change that makes when_condition True (it was False, or the row is new), not while it stays True - eg the checks a document must pass to be completed. Same semantics as after_flush_row_event's when_condition. A row's transition constraints run after its other constraints (each group in declaration order), and a parent change does not re-check them on its children. Also when_condition on early_row_event, row_event and commit_row_event (eg, lock a document on completion). Fix: after a rollback (eg, a constraint failure), the next commit of the same row instance skipped its events ("Event nesting suppressed"): the nesting guard is now cleared on rollback. Test: examples/transition_constraint.
+1.34.08 - parent-to-child cascade: a child formula's reference row.<role>.<attr> is matched on the exact role name (row.c_orderline.x also started with row.c_order, so an update of the c_order parent read a nonexistent attribute), and trailing punctuation is dropped ("row.Order.ShippedDate)" at the end of a lambda). Both raised AttributeError on the parent's update. Unchanged: a reference inside a call, eg D(row.Order.Amount), is still not cascaded - changing that would change existing apps (examples/payment_allocation relies on it), so it is a separate decision.
+1.34.07 - insert_parent (and parent lookup generally) when the relationship joins on columns that are not the parent's primary key - eg a summary keyed by an application-generated id and identified by a unique natural key (eg an order tax summary: id order_tax_id, unique (order_id, tax_id)), the relationship declared in the model on the natural key. The parent is found by those columns (a parent inserted earlier in the transaction, else a query); the new parent's id comes from its column default. Was: session.get() raised "Incorrect number of values in identifier". Test: examples/insert_parent_unique_key.
 1.34.06 - rule names: optional name= on Rule.constraint, commit_constraint and the four row events (default: the calling function's name; none for a lambda); derivations are named by their column. rule.get_name() returns <Table>.<name>. A duplicate declared name on one table fails activation. The name shows in the logic log: "Constraint Customer.credit_limit_check" in Rules Used, "Constraint Failure (Customer.credit_limit_check): ...", and a declared event name after "RowEvent Order.fn()". Test: examples/rule_names.
 1.34.05 - insert_parent: reuse a parent inserted earlier in the same transaction (was: UNIQUE constraint failed); create a missing parent on reparent without a parent_check rule (was: Missing Adopting Parent)
 1.34.04 - SQLAlchemy compatibility updates
@@ -43,6 +46,7 @@ def setup(a_session: session):
     event.listen(a_session, "before_flush", before_flush)
     event.listen(a_session, "before_commit", before_commit)
     event.listen(a_session, "after_flush", after_flush)
+    event.listen(a_session, "after_soft_rollback", after_soft_rollback)
 
     rules_bank.orm_objects = {}
     rules_bank.invalid_rules = []

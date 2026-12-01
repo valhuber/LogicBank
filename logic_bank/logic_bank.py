@@ -218,7 +218,8 @@ class Rule:
                    as_condition: any = None,
                    error_msg: str = "(error_msg not provided)",
                    error_attributes=None,
-                   name: str = None):
+                   name: str = None,
+                   when_condition: any = None):
         """
         Constraints declare condition that must be true for all commits
 
@@ -246,12 +247,21 @@ class Rule:
             error_attributes: list of attributes
             name: optional rule name, unique on the class (eg, "credit_limit_check"); the rule's qualified name is
                 <Class>.<name>, so requirements can refer to it.  Default: the calling function's name (none for a lambda)
+            when_condition: lambda, passed row - makes this a TRANSITION constraint: checked only on the change that
+                makes when_condition True (it was False, or the row is new), not while it stays True.  They run after
+                the row's other constraints, and a parent change does not re-check them.  Eg, a check a document must
+                pass to be completed:
+
+                    Rule.constraint(validate=Invoice, when_condition=lambda row: row.docstatus == 'CO',
+                                    as_condition=lambda row: row.paymentmethod_id is not None,
+                                    error_msg="a payment method is required to complete an invoice")
 
         """
         if error_attributes is None:
             error_attributes = []
         return Constraint(validate=validate, calling=calling, as_condition=as_condition,
-                          error_attributes=error_attributes, error_msg=error_msg, name=name)
+                          error_attributes=error_attributes, error_msg=error_msg, name=name,
+                          when_condition=when_condition)
 
     @staticmethod
     def commit_constraint(validate: object,
@@ -399,7 +409,7 @@ class Rule:
 
     @staticmethod
     def early_row_event(on_class: object, calling: Callable = None, allow_event_nesting: bool = False,
-                        name: str = None):
+                        name: str = None, when_condition: any = None):
         """
         Row Events are Python functions called *before* logic
         Possible multiple calls per transaction
@@ -413,8 +423,10 @@ class Rule:
                 Set True only if intentional re-firing is required.
             name: optional rule name, unique on the class; qualified name <Class>.<name>, so requirements can
                 refer to it.  Default: the calling function's name.  (Same name= on all row events and constraints.)
+            when_condition: optional lambda, passed row (1.34.09): call the event only on the change that makes it True
+                (it was False, or the row is new), eg lambda row: row.docstatus == 'CO' for "on completion".
         """
-        return EarlyRowEvent(on_class, calling, allow_event_nesting, name=name)  # --> load_logic
+        return EarlyRowEvent(on_class, calling, allow_event_nesting, name=name, when_condition=when_condition)  # --> load_logic
 
     @staticmethod
     def early_row_event_all_classes(early_row_event_all_classes: Callable = None):
@@ -438,7 +450,7 @@ class Rule:
 
     @staticmethod
     def row_event(on_class: object, calling: Callable = None, allow_event_nesting: bool = False,
-                 allow_row_mutation: bool = False, name: str = None):
+                 allow_row_mutation: bool = False, name: str = None, when_condition: any = None):
         """
         Row Events are Python functions called *during* logic, after formulas/constraints
         Possible multiple calls per transaction
@@ -457,12 +469,14 @@ class Rule:
             allow_event_nesting: if False (default), suppresses re-fire on same row in same flush cycle.
             allow_row_mutation: if False (default), activation fails if `calling` appears to mutate
                 `row`. Set True only if you understand the mutation bypasses rule checking.
+            when_condition: optional lambda, passed row (1.34.09): call the event only on the change that makes it True
+                (it was False, or the row is new), eg lambda row: row.docstatus == 'CO' for "on completion".
         """
-        return RowEvent(on_class, calling, allow_event_nesting, allow_row_mutation, name=name)  # --> load_logic
+        return RowEvent(on_class, calling, allow_event_nesting, allow_row_mutation, name=name, when_condition=when_condition)  # --> load_logic
 
     @staticmethod
     def commit_row_event(on_class: object, calling: Callable = None, allow_event_nesting: bool = False,
-                         allow_row_mutation: bool = False, name: str = None):
+                         allow_row_mutation: bool = False, name: str = None, when_condition: any = None):
         """
         Commit Row Events are Python functions *after* all row logic formulas/constraints
 
@@ -486,8 +500,10 @@ class Rule:
             allow_event_nesting: if False (default), suppresses re-fire on same row in same flush cycle.
             allow_row_mutation: if False (default), activation fails if `calling` appears to mutate
                 `row`. Set True only if you understand the mutation bypasses rule checking.
+            when_condition: optional lambda, passed row (1.34.09): call the event only on the change that makes it True
+                (it was False, or the row is new), eg lambda row: row.docstatus == 'CO' for "on completion".
         """
-        return CommitRowEvent(on_class, calling, allow_event_nesting, allow_row_mutation, name=name)  # --> load_logic
+        return CommitRowEvent(on_class, calling, allow_event_nesting, allow_row_mutation, name=name, when_condition=when_condition)  # --> load_logic
 
     @staticmethod
     def after_flush_row_event(on_class: object, calling: Callable = None,

@@ -45,11 +45,13 @@ class AbstractRowEvent(AbstractRule):
                  calling: Callable = None,
                  allow_event_nesting: bool = False,
                  allow_row_mutation: bool = False,
-                 name: str = None):
+                 name: str = None,
+                 when_condition: Callable = None):
         super(AbstractRowEvent, self).__init__(on_class)
         self._function = calling
         self._set_name(name, calling)
         self._allow_event_nesting = allow_event_nesting
+        self._when_condition = when_condition  # 1.34.09: fire only when this was False (or the row is new), now True
         if self._mutates_row_after_cascade and not allow_row_mutation:
             self._check_row_mutation(calling)
         ll = RuleBank()
@@ -102,7 +104,19 @@ class AbstractRowEvent(AbstractRule):
         logic_row.row._lb_fired_events.add(self)
         return True
 
+    def _is_when(self, logic_row) -> bool:
+        """True if there is no when_condition, or it was False (or the row is new) and is True now."""
+        if self._when_condition is None:
+            return True
+        now = self._when_condition(logic_row.row) == True
+        before = False
+        if logic_row.is_updated() and logic_row.old_row is not None:
+            before = self._when_condition(logic_row.old_row) == True
+        return now and not before
+
     def execute(self, logic_row: LogicRow):
+        if not self._is_when(logic_row):  # first: a skipped call is not a firing (not listed, not marked fired)
+            return
         AbstractRule.execute(self, logic_row)
         if self._check_and_mark_fired(logic_row):
             value = self._function(row=logic_row.row, old_row=logic_row.old_row, logic_row=logic_row)
@@ -116,9 +130,10 @@ class EarlyRowEvent(AbstractRowEvent):
     def __init__(self, on_class: object,
                  calling: Callable = None,
                  allow_event_nesting: bool = False,
-                 name: str = None):
+                 name: str = None,
+                 when_condition: Callable = None):
         super(EarlyRowEvent, self).__init__(on_class=on_class, calling=calling, allow_event_nesting=allow_event_nesting,
-                                            name=name)
+                                            name=name, when_condition=when_condition)
 
 
 class RowEvent(AbstractRowEvent):
@@ -131,9 +146,10 @@ class RowEvent(AbstractRowEvent):
                  calling: Callable = None,
                  allow_event_nesting: bool = False,
                  allow_row_mutation: bool = False,
-                 name: str = None):
+                 name: str = None,
+                 when_condition: Callable = None):
         super(RowEvent, self).__init__(on_class=on_class, calling=calling, allow_event_nesting=allow_event_nesting,
-                                       allow_row_mutation=allow_row_mutation, name=name)
+                                       allow_row_mutation=allow_row_mutation, name=name, when_condition=when_condition)
 
 
 class CommitRowEvent(AbstractRowEvent):
@@ -146,9 +162,10 @@ class CommitRowEvent(AbstractRowEvent):
                  calling: Callable = None,
                  allow_event_nesting: bool = False,
                  allow_row_mutation: bool = False,
-                 name: str = None):
+                 name: str = None,
+                 when_condition: Callable = None):
         super(CommitRowEvent, self).__init__(on_class=on_class, calling=calling, allow_event_nesting=allow_event_nesting,
-                                             allow_row_mutation=allow_row_mutation, name=name)
+                                             allow_row_mutation=allow_row_mutation, name=name, when_condition=when_condition)
 
 
 class AfterFlushRowEvent(AbstractRowEvent):

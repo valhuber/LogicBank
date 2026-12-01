@@ -33,11 +33,14 @@ class Sum(Aggregate):
             class_attr = str(self._as_sum_of).split(".")
             self._child_summed_field = as_sum_of.key
             self._child_class = class_attr[0]
-            if child_role_name is not None and child_role_name != "":
-                self._child_role_name = child_role_name  # honor explicit disambiguator (mirrors Count)
-            else:
-                child_attrs = as_sum_of.parent.attrs
+            child_attrs = as_sum_of.parent.attrs
+            # 1.34.10: an explicit child_role_name is resolved like an implicit one (see Count): the parent's
+            # collection name or the child's relationship name both work; an unknown name fails activation.
+            self._child_role_name = child_role_name or ""
+            try:
                 self._child_role_name = self.get_child_role_name(child_attrs=child_attrs)
+            except Exception as e:
+                self._load_error = f"{e} (child_role_name: '{child_role_name}')" if child_role_name else str(e)
         else:
             self._load_error = "'derive' attribute not a class.attribute: " + str(derive)
             # raise Exception("as_sum_of must be either string, or <mapped-class.column>: " + str(as_sum_of))
