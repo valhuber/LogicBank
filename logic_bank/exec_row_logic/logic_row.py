@@ -1449,10 +1449,15 @@ class LogicRow:
             self._formula_rules()
             self._adjust_parent_aggregates()  # parent chaining (sum / count adjustments)
             self._constraints()
+            if self.row_sets is not None:  # required for adjustment logic (see dragons)
+                # 1.34.11: mark processed BEFORE the cascade (was after it). The cascade can adjust this row's own
+                # sums / counts (a child formula reads a parent attribute that changed); that adjustment must chain
+                # (re-run this row's formulas, constraints and parent adjustments), not be deferred by
+                # _should_defer_chaining() to "the parent's own later pass", which is this pass, already past them.
+                # Was: wrong values committed silently. Test: examples/parent_cascade_rechain.
+                self.row_sets.add_processed_logic(logic_row=self)  # used in commit logic
             self._parent_cascade_attribute_changes_to_children()  # child chaining (cascade changed parent references)
             self._parent_cascade_pk_change()  # actions - delete, nullify, prevent
-            if self.row_sets is not None:  # required for adjustment logic (see dragons)
-                self.row_sets.add_processed_logic(logic_row=self)  # used in commit logic
             self._row_events()
             if self.row_sets is not None:  # eg, for debug as in upd_order_shipped test
                 self.row_sets.remove_submitted(logic_row=self)
