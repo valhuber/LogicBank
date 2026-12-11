@@ -242,13 +242,16 @@ class Rule:
         Args:
             validate: name of mapped <class>
             calling: function, passed row, old_row, logic_row (complex constraints)
-            as_condition: lambda, passed row (simple constraints)
+            as_condition: lambda, passed row (simple constraints). Or (row, logic_row) (1.34.13): logic_row gives old_row, is_inserted() and are_attributes_changed(),
+                eg a lock: lambda row, logic_row: row.status == 'started' or not logic_row.are_attributes_changed([Order.notes])
             error_msg: string, with {row.attribute} replacements
             error_attributes: list of attributes
             name: optional rule name, unique on the class (eg, "credit_limit_check"); the rule's qualified name is
                 <Class>.<name>, so requirements can refer to it.  Default: the calling function's name (none for a lambda)
             when_condition: lambda, passed row - makes this a TRANSITION constraint: checked only on the change that
-                makes when_condition True (it was False, or the row is new), not while it stays True.  They run after
+                makes when_condition True (it was False, or the row is new), not while it stays True.
+                Passed (row, logic_row) (1.34.13), the lambda states the edge itself and is evaluated once, firing when
+                True: lambda row, logic_row: logic_row.is_updated() and logic_row.old_row.status == 'review' and row.status == 'submitted'  They run after
                 the row's other constraints, and a parent change does not re-check them.  Eg, a check a document must
                 pass to be completed:
 
@@ -299,7 +302,8 @@ class Rule:
         Args:
             validate: name of mapped <class>
             calling: function, passed row, old_row, logic_row (complex constraints)
-            as_condition: lambda, passed row (simple constraints)
+            as_condition: lambda, passed row (simple constraints). Or (row, logic_row) (1.34.13): logic_row gives old_row, is_inserted() and are_attributes_changed(),
+                eg a lock: lambda row, logic_row: row.status == 'started' or not logic_row.are_attributes_changed([Order.notes])
             error_msg: string, with {row.attribute} replacements
             error_attributes: list of attributes
 
@@ -425,8 +429,62 @@ class Rule:
                 refer to it.  Default: the calling function's name.  (Same name= on all row events and constraints.)
             when_condition: optional lambda, passed row (1.34.09): call the event only on the change that makes it True
                 (it was False, or the row is new), eg lambda row: row.docstatus == 'CO' for "on completion".
+                Or passed (row, logic_row) (1.34.13): the lambda states the edge (eg, from one status to another), evaluated once.
         """
         return EarlyRowEvent(on_class, calling, allow_event_nesting, name=name, when_condition=when_condition)  # --> load_logic
+
+    @staticmethod
+    def state(column: Column, action: str = None, transitions=None, conditions: dict = None,
+              transition_columns: dict = None, error_msg: str = None, name: str = None):
+        """
+        State (1.35.00): derives a state column from its old value and a requested action, and guards every
+        other change to it:
+
+            new state = the transition for (old state, action), chosen by its condition
+
+        - an action (a button, an API call, a message) changes the state; nothing else does
+        - the transitions are data (a transitions table, or a list), so adding a state or a route is a row, not code
+        - a new row starts in its initial state; setting the state directly needs a transition that allows it;
+          a state change with no transition is rejected (a constraint failure)
+        - other rules read the state like any derived column (eg when_condition: entered Shipped)
+
+        @see https://apilogicserver.github.io/Docs/Sample-Basic-States/ (a worked example: tables, rows, diagram)
+
+        Example
+            Rule.state(column=models.Order.status, action="order_action",
+                       transitions=models.OrderTransition,        # rows: from_state, action, to_state, condition
+                       conditions={"green": lambda row: row.green_quantity > 10})
+
+            order.order_action = 'submit'; session.commit()     # the API, a button, a message: all the same
+
+        Args:
+            column: the state column (a value, or a foreign key to a state table)
+            action: name of the transient attribute that requests an action; installed on the class (a hybrid
+                property whose setter marks the state column changed, so an action alone runs the rules). Rules
+                may read it (row.order_action) in the same transaction; it is cleared after the flush.
+            transitions: a mapped class with from / action / to / condition columns
+                (from_state_id or from_state, action, to_state_id or to_state, condition), or a list of tuples
+                (from, action, to[, condition]). from None: an initial state. action None: a direct change
+                (the state set without an action). Several transitions for one (from, action) route the action:
+                the first whose condition holds, conditioned before unconditioned.
+            conditions: the routing conditions, by name: {"green": lambda row: row.green_quantity > 10}.
+                A condition CHOOSES between transitions; it never changes the state by itself. With the rows
+                    from     action  to         condition
+                    Started  submit  Review     green
+                    Started  submit  Submitted
+                - submit on a Started Order: green is tested - True goes to Review, else to Submitted
+                - any other action, or another state: green is not consulted
+                - green_quantity passing 10 with no action: nothing happens (no automatic transition)
+                It is read when the action is requested (again, if the same transaction changes what it reads,
+                eg Items added with the submit). The lambda takes (row), or (row, logic_row).
+            transition_columns: column names of the transitions class, when not the defaults
+                ({"from": ..., "to": ..., "action": ..., "condition": ...})
+            error_msg: optional message, with {row.attr} and {msg} (the rule's own message)
+            name: rule name (default: <column>_state)
+        """
+        from logic_bank.extensions.state import State
+        return State(column=column, action=action, transitions=transitions, conditions=conditions,
+                     transition_columns=transition_columns, error_msg=error_msg, name=name)
 
     @staticmethod
     def early_row_event_all_classes(early_row_event_all_classes: Callable = None):
@@ -471,6 +529,7 @@ class Rule:
                 `row`. Set True only if you understand the mutation bypasses rule checking.
             when_condition: optional lambda, passed row (1.34.09): call the event only on the change that makes it True
                 (it was False, or the row is new), eg lambda row: row.docstatus == 'CO' for "on completion".
+                Or passed (row, logic_row) (1.34.13): the lambda states the edge (eg, from one status to another), evaluated once.
         """
         return RowEvent(on_class, calling, allow_event_nesting, allow_row_mutation, name=name, when_condition=when_condition)  # --> load_logic
 
@@ -502,6 +561,7 @@ class Rule:
                 `row`. Set True only if you understand the mutation bypasses rule checking.
             when_condition: optional lambda, passed row (1.34.09): call the event only on the change that makes it True
                 (it was False, or the row is new), eg lambda row: row.docstatus == 'CO' for "on completion".
+                Or passed (row, logic_row) (1.34.13): the lambda states the edge (eg, from one status to another), evaluated once.
         """
         return CommitRowEvent(on_class, calling, allow_event_nesting, allow_row_mutation, name=name, when_condition=when_condition)  # --> load_logic
 
@@ -530,7 +590,9 @@ class Rule:
             on_class (object): Data Model Class
             calling (Callable, optional): Event handler function passed (row, old_row, logic_row [, with_args]). Defaults to None.
             if_condition (any, optional): lambda expression - execute calling iff True. Defaults to None.
+                May take (row, logic_row) (1.34.13), eg to test logic_row.are_attributes_changed([...]).
             when_condition (any, optional): lambda expression - execute calling iff was false, now True. Defaults to None.
+                Passed (row, logic_row) (1.34.13), it states the edge itself and is evaluated once, firing when True.
             with_args (dict, optional): additional args (e.g., Kafka topic, email recipient, ...). Defaults to None.
 
         Returns:

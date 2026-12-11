@@ -16,6 +16,51 @@ from logic_bank.rule_bank.rule_bank import RuleBank, TableRules  # circular impo
 from logic_bank.util import prt
 
 
+def takes_logic_row(condition) -> bool:
+    """True if a condition lambda takes (row, logic_row), not just (row): LogicBank 1.34.13.
+    logic_row gives the lambda old_row, is_inserted() / is_updated() / is_deleted(), are_attributes_changed() ..."""
+    if condition is None or not callable(condition):
+        return False
+    cached = getattr(condition, "_lb_takes_logic_row", None)
+    if cached is not None:
+        return cached
+    import inspect
+    try:
+        params = [each for each in inspect.signature(condition).parameters.values()
+                  if each.kind in (each.POSITIONAL_ONLY, each.POSITIONAL_OR_KEYWORD) and each.default is each.empty]
+        result = len(params) >= 2
+    except (TypeError, ValueError):
+        result = False
+    try:
+        condition._lb_takes_logic_row = result
+    except (AttributeError, TypeError):
+        pass
+    return result
+
+
+def eval_condition(condition, logic_row) -> bool:
+    """Evaluate an as_condition / if_condition lambda: condition(row), or condition(row, logic_row) (1.34.13)."""
+    if takes_logic_row(condition):
+        return condition(logic_row.row, logic_row)
+    return condition(logic_row.row)
+
+
+def is_edge(when_condition, logic_row) -> bool:
+    """when_condition: the one-argument form, when_condition(row), fires on the change that makes it True (it was False,
+    or the row is new): LogicBank evaluates it on old_row and on row. The two-argument form (1.34.13),
+    when_condition(row, logic_row), states the edge itself (eg, logic_row.old_row.status == 'review' and
+    row.status == 'submitted'), so it is evaluated once and fires when True."""
+    if when_condition is None:
+        return True
+    if takes_logic_row(when_condition):
+        return when_condition(logic_row.row, logic_row) == True
+    now = when_condition(logic_row.row) == True
+    before = False
+    if logic_row.is_updated() and logic_row.old_row is not None:
+        before = when_condition(logic_row.old_row) == True
+    return now and not before
+
+
 class AbstractRule(object):
 
     def __init__(self, decl_meta: sqlalchemy.orm.DeclarativeMeta):

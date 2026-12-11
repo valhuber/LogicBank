@@ -6,7 +6,7 @@ from sqlalchemy.orm.attributes import InstrumentedAttribute
 import logic_bank.exec_row_logic.logic_row as LogicRow
 
 from logic_bank.rule_bank.rule_bank import RuleBank
-from logic_bank.rule_type.abstractrule import AbstractRule
+from logic_bank.rule_type.abstractrule import AbstractRule, eval_condition, is_edge
 from logic_bank.util import ConstraintException
 
 
@@ -90,13 +90,7 @@ class AbstractConstraint(AbstractRule):
         """True if this constraint applies to this change: no when_condition, or it was False (or the row is new)
         and is True now. A transition constraint ("on completion, the invoice has a payment method") is checked
         only on the change that makes when_condition true, not on later changes of a row for which it stays true."""
-        if self._when_condition is None:
-            return True
-        now = self._when_condition(logic_row.row) == True
-        before = False
-        if logic_row.is_updated() and logic_row.old_row is not None:
-            before = self._when_condition(logic_row.old_row) == True
-        return now and not before
+        return is_edge(self._when_condition, logic_row)
 
     def execute(self, logic_row: LogicRow):
         # logic_row.log(f'Constraint BEGIN {str(self)} on {str(logic_row)}')
@@ -105,7 +99,7 @@ class AbstractConstraint(AbstractRule):
         if self._function is not None:
             value = self._function(row=logic_row.row, old_row=logic_row.old_row, logic_row=logic_row)
         else:
-            value = self._as_condition(row=logic_row.row)
+            value = eval_condition(self._as_condition, logic_row)  # (row) or (row, logic_row): 1.34.13
 
         if value:
             pass

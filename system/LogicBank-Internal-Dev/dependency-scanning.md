@@ -47,3 +47,11 @@ The mirror-image problem: a chained `row.X.Y` token where `X` is a real column (
 - `logic_bank/rule_type/abstractrule.py::parse_dependencies` — the tokenizer itself
 - `logic_bank/rule_type/formula.py::get_rule_text` / `Formula.get_referenced_attributes`
 - `logic_bank/rule_type/constraint.py::get_rule_text` / `Constraint.get_referenced_attributes`
+
+## Condition lambdas with logic_row (1.34.13)
+
+`as_condition`, `if_condition` and `when_condition` may take `(row, logic_row)` (see `abstractrule.takes_logic_row`,
+`eval_condition`, `is_edge`). The scan is unchanged: `logic_row.old_row.x` and `logic_row.are_attributes_changed([...])`
+contain no `row.`-prefixed token, so they register no dependency, which is right for old values. A two-argument
+`when_condition` is evaluated once (the lambda states the edge); the one-argument form keeps the old/new double
+evaluation. Test: `examples/condition_logic_row`.

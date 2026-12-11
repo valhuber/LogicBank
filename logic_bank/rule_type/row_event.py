@@ -6,7 +6,7 @@ from typing import Callable
 import logic_bank.exec_row_logic.logic_row as LogicRow
 
 from logic_bank.rule_bank.rule_bank import RuleBank
-from logic_bank.rule_type.abstractrule import AbstractRule
+from logic_bank.rule_type.abstractrule import AbstractRule, eval_condition, is_edge
 
 # matches a standalone `row.<attr> =` (assignment) - not `row.attr ==`/`<=`/`>=`/`!=`,
 # not `old_row.attr =`, and not `something.row.attr =` (eg new_emp_logic_row.row.name = ...,
@@ -106,13 +106,7 @@ class AbstractRowEvent(AbstractRule):
 
     def _is_when(self, logic_row) -> bool:
         """True if there is no when_condition, or it was False (or the row is new) and is True now."""
-        if self._when_condition is None:
-            return True
-        now = self._when_condition(logic_row.row) == True
-        before = False
-        if logic_row.is_updated() and logic_row.old_row is not None:
-            before = self._when_condition(logic_row.old_row) == True
-        return now and not before
+        return is_edge(self._when_condition, logic_row)
 
     def execute(self, logic_row: LogicRow):
         if not self._is_when(logic_row):  # first: a skipped call is not a firing (not listed, not marked fired)
@@ -190,13 +184,9 @@ class AfterFlushRowEvent(AbstractRowEvent):
             return
         do_event = True
         if self.if_condition is not None:
-            do_event = self.if_condition(logic_row.row) == True
+            do_event = eval_condition(self.if_condition, logic_row) == True  # (row) or (row, logic_row): 1.34.13
         elif self.when_condition is not None:
-            current_row = self.when_condition(logic_row.row)
-            old_row = False
-            if logic_row.is_updated():
-                old_row = self.when_condition(logic_row.old_row)
-            do_event = current_row == True and old_row == False
+            do_event = is_edge(self.when_condition, logic_row)
         if do_event:
             if self.with_args is None:
                 value = self._function(row=logic_row.row, old_row=logic_row.old_row, logic_row=logic_row)

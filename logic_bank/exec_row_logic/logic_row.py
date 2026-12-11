@@ -1025,7 +1025,17 @@ class LogicRow:
         return False
 
     @staticmethod
+    def unquote_sql_literal(default_str):
+        """ server_default SQL text such as 'Started' (quotes included, as sqlacodegen writes text("'Started'"))
+        is a SQL string literal: return its value, without the quotes, with '' read as one quote (1.34.12) """
+        if isinstance(default_str, str) and len(default_str) >= 2 \
+                and default_str.startswith("'") and default_str.endswith("'"):
+            return default_str[1:-1].replace("''", "'")
+        return default_str
+
+    @staticmethod
     def get_default_for_type(each_column, defaults_skipped, default_str):
+        default_str = LogicRow.unquote_sql_literal(default_str)
         default = default_str
         try:
             if default_str is None:
