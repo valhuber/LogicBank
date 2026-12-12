@@ -122,7 +122,8 @@ class State(EarlyRowEvent):
         super(State, self).__init__(on_class=on_class, calling=None,
                                     name=name or f"{self.state_column}_state")
         if action:
-            AfterFlushRowEvent(on_class=on_class, calling=self._clear_action, name=f"{self.state_column}_action_clear")
+            clear = AfterFlushRowEvent(on_class=on_class, calling=self._clear_action, name=f"{self.state_column}_action_clear")
+            clear._lb_internal = True                           # housekeeping: not listed in "These Rules Fired"
 
     def __str__(self):
         return f"State Rule {self.table}.{self.state_column}" + (f" (action: {self.action})" if self.action else "")
@@ -200,6 +201,7 @@ class State(EarlyRowEvent):
                 setattr(row, col, to)
                 logic_row.log(f"State {col}: {origin} --{action}{f' [{condition}]' if condition else ''}--> {to}"
                               + ("" if first else " (re-routed)"))
+                self._fired(logic_row)
             return self
         if not self._check_and_mark_fired(logic_row):
             return self                                         # once per row per flush
@@ -212,6 +214,7 @@ class State(EarlyRowEvent):
                     self._fail(logic_row, f"no initial {col} applies")
                 setattr(row, col, to)
                 logic_row.log(f"State {col}: initial {to}")
+                self._fired(logic_row)
             elif not any(t[2] == new and self._holds(t[3], logic_row) for t in initial):
                 allowed = sorted({str(t[2]) for t in initial})
                 self._fail(logic_row, f"a new row starts in {col} {' or '.join(allowed) or '(none defined)'}, not {new}")
@@ -222,7 +225,14 @@ class State(EarlyRowEvent):
                 hint = f" (use the action {' or '.join(actions)})" if actions else ""
                 self._fail(logic_row, f"{col} cannot change from {old} to {new}{hint}")
             logic_row.log(f"State {col}: {old} --> {new}")
+            self._fired(logic_row)
         return self
+
+    def _fired(self, logic_row: LogicRow):
+        """ listed in "These Rules Fired" when it set or checked the state (1.35.03) """
+        row_sets = getattr(logic_row, "row_sets", None)
+        if row_sets is not None:
+            row_sets.rules_fired.add(self)
 
     def _clear_action(self, row, old_row, logic_row):
         """ the action is a request: cleared after the flush (not through the setter, which would mark the row) """

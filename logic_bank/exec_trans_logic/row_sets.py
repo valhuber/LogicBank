@@ -60,7 +60,7 @@ class RowSets():
         def obj_name(obj):
             return obj.table
 
-        sorted_used = sorted(self.rules_fired, key=obj_name)
+        sorted_used = sorted((r for r in self.rules_fired if not getattr(r, '_lb_internal', False)), key=obj_name)
         logic_bank.logic_logger.info(f'\nThese Rules Fired (see Logic Phases, above, for actual order):\t\t##')
         rule_num = 1
         last_table = ""

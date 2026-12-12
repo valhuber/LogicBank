@@ -193,6 +193,26 @@ def test_failure_calls_constraint_event():
     assert len(constraint_events) == 1 and "action ship is not allowed" in constraint_events[0], constraint_events
 
 
+
+def test_state_rule_listed_as_fired():
+    """ 1.35.03: Rule.state is listed in "These Rules Fired"; its action clean-up event is not """
+    lines = []
+
+    class Capture(logging.Handler):
+        def emit(self, record):
+            lines.append(record.getMessage())
+    handler = Capture()
+    logging.getLogger('logic_logger').addHandler(handler)
+    try:
+        act(new_order(), 'submit')
+    finally:
+        logging.getLogger('logic_logger').removeHandler(handler)
+    text = "\n".join(lines)
+    fired = text[text.rindex("These Rules Fired"):]
+    assert "State Rule Order." in fired, fired
+    assert "action_clear" not in fired and "_clear_action" not in fired, fired
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):
