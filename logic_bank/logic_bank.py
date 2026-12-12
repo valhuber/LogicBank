@@ -348,9 +348,20 @@ class Rule:
                 as_exp: str = None,  # string (for very short expression)
                 as_expression: Callable = None,
                 calling: Callable = None,
-                no_prune: bool = False):
+                no_prune: bool = False,
+                when_condition: Callable = None):
         """
         Formulas declare column value, based on current and parent rows
+
+        With when_condition (1.35.02), the column is SET ON an event instead: the formula runs only on the change
+        that makes when_condition True (it was False, or the row is new), and otherwise the column keeps its value.
+        Use it to record what happened when something happened, in place of an event that sets one column:
+
+            Rule.formula(derive=models.Order.date_submitted, as_expression=lambda row: datetime.now(),
+                         when_condition=lambda row: row.fulfillment_action == 'submit')
+
+        Same when_condition as Rule.constraint and the events: (row), or (row, logic_row) stating the edge itself.
+        Unlike a plain formula, its value is not re-derived when its inputs change later (like Rule.copy, a snapshot).
 
         Example
             # Items.Amount = Quantity * UnitPrice
@@ -386,10 +397,11 @@ class Rule:
             as_expression: lambda, passed row (for syntax checking)
             calling: function (for more complex formula, pass row, old_row, logic_row)
             no_prune: disable pruning (rarely used, default False)
+            when_condition: lambda, (row) or (row, logic_row): set the column only on the change that makes this True
         """
         return Formula(derive=derive,
                        calling=calling, as_exp=as_exp, as_expression=as_expression,
-                       no_prune=no_prune)
+                       no_prune=no_prune, when_condition=when_condition)
 
     @staticmethod
     def copy(derive: Column, from_parent: any, child_role_name: str = ""):

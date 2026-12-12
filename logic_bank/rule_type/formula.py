@@ -6,7 +6,7 @@ import sqlalchemy
 
 import logic_bank.exec_row_logic.logic_row as LogicRow
 from logic_bank.rule_bank.rule_bank import RuleBank
-from logic_bank.rule_type.abstractrule import AbstractRule
+from logic_bank.rule_type.abstractrule import AbstractRule, is_edge
 from logic_bank.rule_type.derivation import Derivation
 
 
@@ -16,7 +16,8 @@ class Formula(Derivation):
                  as_exp: str = None,              # for very short expressions
                  as_expression: Callable = None,  # short, with type checking
                  calling: Callable = None,        # complex formula
-                 no_prune: bool = False           # never prune
+                 no_prune: bool = False,          # never prune
+                 when_condition: Callable = None  # 1.35.02: set only on the change that makes this True, else kept
                  ):
         """
         Specify rep
@@ -31,6 +32,7 @@ class Formula(Derivation):
         self._as_expression = as_expression
         self._function = calling
         self._no_prune = no_prune
+        self._when_condition = when_condition
 
         self._as_exp_lambda = None   # we exec this, or _function
 
@@ -60,6 +62,8 @@ class Formula(Derivation):
         """
         # logic_row.log(f'Formula BEGIN {str(self)} on {str(logic_row)}')
         AbstractRule.execute(self, logic_row)
+        if self._when_condition is not None and not is_edge(self._when_condition, logic_row):
+            return  # set on the edge only: otherwise the column keeps its value
         if self._function is not None:
             value = self._function(row=logic_row.row,
                                    old_row=logic_row.old_row, logic_row=logic_row)
@@ -97,6 +101,10 @@ class Formula(Derivation):
             text = self._as_exp
         else:
             text = inspect.getsource(self._as_exp_lambda)
+        if self._when_condition is not None and not isinstance(self._when_condition, str):
+            when_text = inspect.getsource(self._when_condition)
+            if when_text not in text:  # eg, a when_condition variable declared on its own line
+                text = when_text + "\n" + text
         return text.strip()
 
     def __str__(self):
@@ -105,5 +113,6 @@ class Formula(Derivation):
             rule_text = self.get_rule_text()
         if len(rule_text) > 50:
             rule_text = rule_text[0:49] + " [...]"
+        kind = "Formula" if self._when_condition is None else "Formula (set on when_condition)"
         return super().__str__() + \
-               f'Formula ({self._exec_order}): {rule_text}'
+               f'{kind} ({self._exec_order}): {rule_text}'

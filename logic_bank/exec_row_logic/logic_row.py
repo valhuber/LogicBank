@@ -875,6 +875,8 @@ class LogicRow:
         result_prune = True
         row = self.row
         old_row = self.old_row
+        if self.ins_upd_dlt != "dlt" and getattr(formula, "_when_condition", None) is not None:
+            return False  # 1.35.02: the formula itself tests its when_condition (cheap), whatever its dependencies
         if self.ins_upd_dlt == "ins":
             result_prune = False
         elif self.ins_upd_dlt == "dlt":
