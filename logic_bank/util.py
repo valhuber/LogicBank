@@ -19,8 +19,12 @@ class ConstraintException(SystemError):
         except ConstraintException as ce:
             print("Constraint raised: " + str(ce))
 
+    Collected constraints (collect=True, and Rule.required) raise once per flush, after row logic, with every failure:
+    str(ce) is the messages, one per line; ce.failures is a list of dicts (class, key, constraint, message).
     """
-    pass
+    def __init__(self, *args, failures: list = None):
+        super().__init__(*args)
+        self.failures = failures or []
 
 
 class ObjectView(object):

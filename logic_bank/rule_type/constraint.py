@@ -30,8 +30,10 @@ class AbstractConstraint(AbstractRule):
                  as_condition: object = None,  # str or lambda boolean expression
                  error_attributes: Sequence[InstrumentedAttribute] = None,
                  name: str = None,
-                 when_condition: Callable = None):
+                 when_condition: Callable = None,
+                 collect: bool = False):
         super(AbstractConstraint, self).__init__(validate)
+        self._collect = collect  # record the failure, raise once after row logic with all of them (listeners.before_flush)
         self._set_name(name, calling)
         # self.table = validate  # setter finds object
         self._error_msg = error_msg
@@ -107,18 +109,69 @@ class AbstractConstraint(AbstractRule):
             AbstractRule.execute(self, logic_row)
             row = logic_row.row
             msg = eval(f'f"""{self._error_msg}"""')
-            from sqlalchemy import exc
-            # exception = exc.DBAPIError(msg, None, None)  # 'statement', 'params', and 'orig'
-            named = f" ({self.get_name()})" if self.get_name() is not None else ""
-            logic_row.log(f'{type(self).__name__} Failure{named}: {msg}')
-            logic_row.row_sets.print_used()
-            ll = RuleBank()
-            if ll.constraint_event:
-                ll.constraint_event(message=msg, logic_row=logic_row, constraint=self)
-            raise ConstraintException(msg)
+            self._fail(logic_row, msg)
         else:
             raise RuntimeError(f'{type(self).__name__} did not return boolean: {str(self)}')
         logic_row.log_engine(f'{type(self).__name__} END {str(self)} on {str(logic_row)}')
+
+
+    def _fail(self, logic_row: LogicRow, msg: str):
+        """ a failure: collected (collect=True: recorded, raised once after row logic), or raised now """
+        named = f" ({self.get_name()})" if self.get_name() is not None else ""
+        if self._collect and logic_row.row_sets is not None:
+            logic_row.log(f'{type(self).__name__} Failure (collected){named}: {msg}')
+            logic_row.row_sets.constraint_failures.append(
+                {"class": logic_row.name, "key": _row_key(logic_row), "constraint": self.get_name(), "message": msg,
+                 "error_attributes": [getattr(a, "key", str(a)) for a in (self.error_attributes or [])],
+                 "logic_row": logic_row})
+            return
+        logic_row.log(f'{type(self).__name__} Failure{named}: {msg}')
+        logic_row.row_sets.print_used()
+        ll = RuleBank()
+        if ll.constraint_event:
+            ll.constraint_event(message=msg, logic_row=logic_row, constraint=self)
+        raise ConstraintException(msg)
+
+
+def _row_key(logic_row: LogicRow):
+    try:
+        from sqlalchemy import inspect as sa_inspect
+        identity = sa_inspect(logic_row.row).identity
+        return identity[0] if identity and len(identity) == 1 else identity
+    except Exception:
+        return None
+
+
+def raise_collected_failures(row_sets) -> None:
+    """ end of row logic (listeners.before_flush): raise one ConstraintException with every collected failure """
+    failures = getattr(row_sets, "constraint_failures", None)
+    if not failures:
+        return
+    msg = "\n".join(f["message"] for f in failures)
+    first = failures[0]["logic_row"]
+    first.log(f'Constraint Failures (collected): {len(failures)}')
+    for each in failures:
+        each.pop("logic_row", None)
+    row_sets.constraint_failures = []
+    row_sets.print_used()      # These Rules Fired: the collected constraints are listed, as a raised one is
+    ll = RuleBank()
+    if ll.constraint_event:
+        ll.constraint_event(message=msg, logic_row=first, constraint=None)
+    raise ConstraintException(msg, failures=failures)
+
+
+def is_empty(value, zero_is_empty: bool = False) -> bool:
+    """ None, a blank (or whitespace) string, and - if zero_is_empty - 0 """
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return value.strip() == ""
+    if zero_is_empty and not isinstance(value, bool):
+        try:
+            return value == 0
+        except Exception:
+            return False
+    return False
 
 
 class Constraint(AbstractConstraint):
@@ -154,3 +207,63 @@ class CommitConstraint(AbstractConstraint):
     AfterFlushRowEvent - it must not alter the row; it's a read-only check.
     """
     pass
+
+
+class Required(Constraint):
+    """
+    Required columns: a constraint that names every empty column (None, blank, and for zero_is_empty columns 0).
+    any_of: at least one of these columns is entered.  when: a condition (row, or row and logic_row), checked on every
+    change while it is True - "state is required when the country is US", "while Submitted".  Not a transition.
+    Collected by default: on Submit, the user gets every missing field at once.  See Rule.required.
+    """
+
+    def __init__(self, validate: object, columns: Sequence[InstrumentedAttribute] = None,
+                 any_of: Sequence[InstrumentedAttribute] = None, when: Callable = None,
+                 error_msg: str = None, zero_is_empty: Sequence[InstrumentedAttribute] = None,
+                 name: str = None, collect: bool = True):
+        if not columns and not any_of:
+            raise ConstraintException(f"Rule.required on {validate}: columns or any_of is required")
+        self._columns = list(columns or [])
+        self._any_of = list(any_of or [])
+        self._zero_is_empty = {getattr(c, "key", c) for c in (zero_is_empty or [])}
+        self._required_msg = error_msg
+        self._when = when
+        super(Required, self).__init__(validate=validate, error_msg=error_msg or "", as_condition=lambda row: True,
+                                       error_attributes=self._columns + self._any_of, name=name, collect=collect)
+
+    def __str__(self):
+        cols = ", ".join(c.key for c in self._columns)
+        any_of = (" any of " + ", ".join(c.key for c in self._any_of)) if self._any_of else ""
+        return f'Required {self.get_name() + " " if self.get_name() else ""}{cols}{any_of}'
+
+    def get_rule_text(self):
+        text = " ".join(f"row.{c.key}" for c in self._columns + self._any_of)
+        if self._when is not None and not isinstance(self._when, str):
+            text = inspect.getsource(self._when) + "\n" + text
+        return text
+
+    def missing(self, logic_row: LogicRow) -> list:
+        """ the names of the empty required columns; for any_of, "a or b" when all of them are empty """
+        out = [c.key for c in self._columns
+               if is_empty(getattr(logic_row.row, c.key), c.key in self._zero_is_empty)]
+        if self._any_of and all(is_empty(getattr(logic_row.row, c.key), c.key in self._zero_is_empty)
+                                for c in self._any_of):
+            out.append(" or ".join(c.key for c in self._any_of))
+        return out
+
+    def execute(self, logic_row: LogicRow):
+        if logic_row.ins_upd_dlt == "dlt":
+            return
+        if self._when is not None and not eval_condition(self._when, logic_row):
+            return
+        missing = self.missing(logic_row)
+        if not missing:
+            return
+        AbstractRule.execute(self, logic_row)
+        row = logic_row.row
+        if self._required_msg:
+            msg = eval(f'f"""{self._required_msg}"""')  # {row.x} and {missing}
+        else:
+            key = _row_key(logic_row)
+            msg = f"{logic_row.name}{'' if key is None else ' ' + str(key)}: required: {', '.join(missing)}"
+        self._fail(logic_row, msg)

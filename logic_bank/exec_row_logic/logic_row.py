@@ -710,6 +710,48 @@ class LogicRow:
         if self.nest_level == 0:
             self.log(f'End copy_children - {copy_count} copied')
 
+    def missing(self, attr_list: List[InstrumentedAttribute], zero_is_empty: List[InstrumentedAttribute] = None) -> list:
+        """
+        returns the names of the empty attributes (None, blank string, or 0 for zero_is_empty), or an empty list
+
+        Example
+            if missing := logic_row.missing([Party.name, Party.city]):
+                logic_row.log(f"not yet complete: {missing}")
+
+        See also Rule.required, which declares this as a (collected) constraint.
+        """
+        from logic_bank.rule_type.constraint import is_empty
+        zero = {getattr(a, "key", a) for a in (zero_is_empty or [])}
+        return [a.key for a in attr_list if is_empty(getattr(self.row, a.key), a.key in zero)]
+
+    def keep_old_if_empty(self, attr_list: List[InstrumentedAttribute],
+                          zero_is_empty: List[InstrumentedAttribute] = None) -> list:
+        """
+        on update, restore the old value of each attribute whose new value is empty (None, blank string, or 0 for
+        zero_is_empty) - a legacy form that saves every field, blanks included, must not wipe stored values.
+        Call it in an early row event (so the other rules see the restored values), or use
+        RuleExtension.keep_old_if_empty.  Returns the names of the attributes restored.
+
+        Example
+            def keep_header(row, old_row, logic_row):
+                logic_row.keep_old_if_empty([Shipment.entry_location, Shipment.remarks],
+                                            zero_is_empty=[Shipment.declared_value])
+            Rule.early_row_event(on_class=Shipment, calling=keep_header)
+        """
+        from logic_bank.rule_type.constraint import is_empty
+        if self.ins_upd_dlt != "upd" or self.old_row is None:
+            return []
+        zero = {getattr(a, "key", a) for a in (zero_is_empty or [])}
+        restored = []
+        for each_attr in list(attr_list) + [a for a in (zero_is_empty or []) if a not in attr_list]:
+            name = each_attr.key
+            new_value, old_value = getattr(self.row, name), getattr(self.old_row, name)
+            if is_empty(new_value, name in zero) and not is_empty(old_value, name in zero):
+                setattr(self.row, name, old_value)
+                restored.append(name)
+                self.log(f"keep_old_if_empty: {name} kept {old_value!r} (incoming {new_value!r})")
+        return restored
+
     def set_same_named_attributes(self, from_logic_row: 'LogicRow'):
         """
         copy like-named values from from_logic_row -> self

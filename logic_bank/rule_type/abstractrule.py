@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 import sqlalchemy
 from sqlalchemy.orm import object_mapper
 
@@ -156,9 +157,10 @@ class AbstractRule(object):
         # if 'row.CreditLimit)' in rule_text:
         #     pass  # good breakpoint
         for each_word in words:
-            for part in each_word.split('('):  # handle tokens like max(row.Balance,
-                the_word = part.lstrip("(").rstrip("),")
+            for part in each_word.replace('{', '(').split('('):  # max(row.Balance,  and f-strings: f"at {row.x}"
+                the_word = part.lstrip("(").rstrip("),}\"'")
                 if the_word.startswith("row."):  # allow Cust.CreditLimit?
+                    the_word = re.match(r'row(\.[A-Za-z_]\w*)+', the_word).group(0)  # f"{row.name}:" -> row.name
                     dependencies = the_word.split('.')
                     if len(dependencies) == 2:
                         self._dependencies.append(dependencies[1])

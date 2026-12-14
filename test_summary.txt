@@ -1,15 +1,15 @@
 ================================================================================
 LOGICBANK TEST SUMMARY REPORT
 ================================================================================
-Generated: 2026-12-11 18:02:55
+Generated: 2026-12-14 08:19:05
 SQLAlchemy Version: 2.0.39
 LogicBank Version: 1.20.26
 
 OVERALL RESULTS:
 ----------------------------------------
-Total Test Suites: 37
-Total Test Files: 63
-Passed Suites: 37
+Total Test Suites: 38
+Total Test Files: 64
+Passed Suites: 38
 Failed Suites: 0
 Success Rate: 100.0%
 
@@ -59,6 +59,10 @@ examples/copy_null_parent/tests          PASSED
 examples/custom_exceptions/tests         PASSED
   Standalone scripts:
     - test_custom_constraints.py
+
+examples/form_validation/tests           PASSED
+  Standalone scripts:
+    - test_form_validation.py
 
 examples/formula_no_python_type/tests    PASSED
   Unittest files:

@@ -2,6 +2,7 @@ from typing import Callable
 from logic_bank.extensions.allocate import Allocate
 from logic_bank.extensions.copy_row import CopyRow
 from logic_bank.extensions.copy_children import CopyChildren
+from logic_bank.extensions.keep_old_if_empty import KeepOldIfEmpty
 
 """
 Logic Bank supports Rule Extensions, of Event Rules.
@@ -70,6 +71,24 @@ class RuleExtension:
                        copy_to = copy_to,
                        copy_when = copy_when,
                        initialize_target = initialize_target)
+
+    @staticmethod
+    def keep_old_if_empty(on: object = None,
+                          columns: list = None,
+                          zero_is_empty: list = None,
+                          name: str = None):
+        """
+        On update, an empty incoming value keeps the stored one: a legacy form that saves every field, blanks
+        included, must not wipe values (the screen that sent it may not show them).
+
+            RuleExtension.keep_old_if_empty(on=Shipment,
+                                            columns=[Shipment.entry_location, Shipment.remarks],
+                                            zero_is_empty=[Shipment.declared_value])
+
+        Empty: None or a blank string; for zero_is_empty columns, also 0.  Updates only.  Runs as an early row
+        event, so the other rules see the restored values.  Note: users cannot clear these fields.
+        """
+        return KeepOldIfEmpty(on=on, columns=columns, zero_is_empty=zero_is_empty, name=name)
 
 ''' considering this, but the copy_from would need to be a lambda...?
     @staticmethod

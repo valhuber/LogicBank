@@ -94,6 +94,10 @@ def before_flush(a_session: session, a_flush_context, an_instances):
         logic_row.delete(reason="client", do_not_adjust_list = do_not_adjust_list)
         do_not_adjust_list.append(logic_row)
 
+    # collected constraint failures (collect=True, Rule.required): one exception with all of them, before commit
+    # logic and after-flush events, so nothing is published for a transaction that fails
+    from logic_bank.rule_type.constraint import raise_collected_failures
+    raise_collected_failures(row_sets)
 
     """
     Commit Logic Phase

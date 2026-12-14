@@ -219,7 +219,8 @@ class Rule:
                    error_msg: str = "(error_msg not provided)",
                    error_attributes=None,
                    name: str = None,
-                   when_condition: any = None):
+                   when_condition: any = None,
+                   collect: bool = False):
         """
         Constraints declare condition that must be true for all commits
 
@@ -245,6 +246,9 @@ class Rule:
             as_condition: lambda, passed row (simple constraints). Or (row, logic_row) (1.34.13): logic_row gives old_row, is_inserted() and are_attributes_changed(),
                 eg a lock: lambda row, logic_row: row.status == 'started' or not logic_row.are_attributes_changed([Order.notes])
             error_msg: string, with {row.attribute} replacements
+            collect: True - a failure is recorded, not raised; after the transaction's row logic, one
+                ConstraintException reports every collected failure (str(ce): one per line; ce.failures: the list).
+                For validation the user fixes in one pass ("show all errors").  Default False: raise at once.
             error_attributes: list of attributes
             name: optional rule name, unique on the class (eg, "credit_limit_check"); the rule's qualified name is
                 <Class>.<name>, so requirements can refer to it.  Default: the calling function's name (none for a lambda)
@@ -264,7 +268,43 @@ class Rule:
             error_attributes = []
         return Constraint(validate=validate, calling=calling, as_condition=as_condition,
                           error_attributes=error_attributes, error_msg=error_msg, name=name,
-                          when_condition=when_condition)
+                          when_condition=when_condition, collect=collect)
+
+    @staticmethod
+    def required(on: object,
+                 columns: list = None,
+                 any_of: list = None,
+                 when: any = None,
+                 error_msg: str = None,
+                 zero_is_empty: list = None,
+                 name: str = None,
+                 collect: bool = True):
+        """
+        Required columns: the row is invalid while any of them is empty (None, blank, or 0 for zero_is_empty columns).
+
+        Example
+            Rule.required(on=Party, columns=[Party.name, Party.city, Party.country])
+            Rule.required(on=Party, columns=[Party.state, Party.postal_code],
+                          when=lambda row: row.country in ('US', 'CA'))
+            Rule.required(on=Party, any_of=[Party.fax, Party.email], when=lambda row: row.needs_contact)
+
+        One failure per rule, naming every empty column: "Party 7: required: city, postal_code".
+        Collected by default (collect=True): the transaction reports every failure at once.
+
+        Args:
+            on: mapped class
+            columns: attributes that must be entered
+            any_of: attributes of which at least one must be entered
+            when: lambda row (or row, logic_row) - a condition, checked on every change while it is True (not a
+                transition).  Eg, lambda row: row.country in ('US', 'CA'), or while Submitted: lambda row: row.status == 'Submitted'
+            error_msg: optional, with {row.attr} and {missing} (the list of empty columns)
+            zero_is_empty: attributes for which 0 counts as not entered
+            name: optional rule name
+            collect: default True (see Rule.constraint)
+        """
+        from logic_bank.rule_type.constraint import Required
+        return Required(validate=on, columns=columns, any_of=any_of, when=when, error_msg=error_msg,
+                        zero_is_empty=zero_is_empty, name=name, collect=collect)
 
     @staticmethod
     def commit_constraint(validate: object,
