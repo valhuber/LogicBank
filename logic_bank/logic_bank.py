@@ -486,6 +486,32 @@ class Rule:
         return EarlyRowEvent(on_class, calling, allow_event_nesting, name=name, when_condition=when_condition)  # --> load_logic
 
     @staticmethod
+    def state_allows(row, column: Column, action: str, session=None):
+        """
+        Would this action apply to this row now? (1.36.01) Returns the state the action would change it to, or None.
+        Reads the same transitions, and checks the same conditions, as the column's Rule.state; changes nothing.
+
+        For a message from another system (Kafka, a partner, an authority) that requests an action which may not apply
+        (it arrived early, or twice): rejecting it would lose the message, so ask first, keep the message either way,
+        and record why it was ignored. A user's button does not ask: Rule.state rejects it, with the reason.
+
+        Example
+            to_state = Rule.state_allows(order, Order.status, "ship")     # "Shipped", or None
+            if to_state:
+                order.status_action = "ship"
+            else:
+                message_row.ignored_reason = f"Order is {order.status}: ship does not apply"
+
+        Args:
+            row: the row (in a session, to read a transitions table)
+            column: the state column, as declared in Rule.state
+            action: the action name
+            session: optional; default the row's session
+        """
+        from logic_bank.extensions.state import state_allows
+        return state_allows(row, column, action, session)
+
+    @staticmethod
     def state(column: Column, action: str = None, transitions=None, conditions: dict = None,
               transition_columns: dict = None, error_msg: str = None, name: str = None):
         """

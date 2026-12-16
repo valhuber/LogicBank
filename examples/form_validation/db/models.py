@@ -28,6 +28,7 @@ class Shipment(Base):
     declared_value = Column(Numeric(15, 2))
     location_label = Column(String(40))             # formula: reads entry_location (restored before formulas run)
     PartyList = relationship("Party", back_populates="shipment")
+    ShipmentAuditList = relationship("ShipmentAudit", back_populates="shipment")
 
 
 class Party(Base):
@@ -44,3 +45,15 @@ class Party(Base):
     fax = Column(String(20))
     email = Column(String(40))
     shipment = relationship("Shipment", back_populates="PartyList")
+
+
+class ShipmentAudit(Base):
+    """ copy_row target (1.36.01): status and entry_location are like-named; old_status comes from initialize_target """
+    __tablename__ = 'ShipmentAudit'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    shipment_id = Column(ForeignKey('Shipment.id'))
+    status = Column(String(2))
+    entry_location = Column(String(20))
+    old_status = Column(String(2))
+    shipment = relationship("Shipment", back_populates="ShipmentAuditList")

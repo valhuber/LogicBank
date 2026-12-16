@@ -124,4 +124,14 @@ class FakeLogicRow: pass
 fake = FakeLogicRow(); fake.row = row
 assert LogicRow.missing(fake, [models.Party.name, models.Party.city, models.Party.country]) == ["name", "country"]
 
+print("\nTest 8 - copy_row initialize_target: the audit row records the old status as well as the new")
+audits = session.query(models.ShipmentAudit).filter(models.ShipmentAudit.shipment_id == blank.id).all()
+assert [(a.old_status, a.status, a.entry_location) for a in audits] == [("DR", "SU", "YUL")], \
+    [(a.old_status, a.status, a.entry_location) for a in audits]
+s = session.get(models.Shipment, blank.id)
+s.status = 'DR'
+session.commit()
+audits = session.query(models.ShipmentAudit).filter(models.ShipmentAudit.shipment_id == blank.id).order_by(models.ShipmentAudit.id).all()
+assert [(a.old_status, a.status) for a in audits] == [("DR", "SU"), ("SU", "DR")], [(a.old_status, a.status) for a in audits]
+
 print("\nform_validation: all tests passed")

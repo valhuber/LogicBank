@@ -42,6 +42,8 @@ class CopyRow(RowEvent):
             copy_to_logic_row = copy_from.new_logic_row(new_row_class=self.copy_to)
             copy_to_logic_row.link(to_parent=copy_from)
             copy_to_logic_row.set_same_named_attributes(copy_from)
+            if self.initialize_target is not None:  # eg, old values: copy_from.old_row is the row before this change
+                self.initialize_target(copy_to_logic_row, copy_from)
             do_session_add = True
             if do_session_add:  # matters, evidently only in flask...
                 copy_to_logic_row.session.add(copy_to_logic_row.row)

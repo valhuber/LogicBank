@@ -66,6 +66,13 @@ class RuleExtension:
                 copy_to=EmployeeAudit,
                 copy_when=lambda logic_row: logic_row.are_attributes_changed([Employee.Salary, Employee.Title]))
 
+        initialize_target(target_logic_row, source_logic_row), optional: called after the like-named copy, before
+        the insert, for columns the copy cannot fill, such as old values (source_logic_row.old_row is the row before
+        this change):
+
+            initialize_target=lambda target, source: setattr(target.row, "OldSalary", source.old_row.Salary)
+
+        The audit row is inserted with insert(), so its own rules (Rule.copy, formulas) run on it.
         """
         return CopyRow(copy_from = copy_from,
                        copy_to = copy_to,

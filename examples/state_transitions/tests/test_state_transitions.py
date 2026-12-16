@@ -213,6 +213,28 @@ def test_state_rule_listed_as_fired():
     assert "action_clear" not in fired and "_clear_action" not in fired, fired
 
 
+def test_state_allows():
+    """ 1.36.01: Rule.state_allows peeks: the target state, or None; same transitions and conditions; changes nothing """
+    from logic_bank.logic_bank import Rule
+    plain, green = new_order(green_units=3), new_order(green_units=11)
+    order = get(plain)
+    assert Rule.state_allows(order, models.Order.fulfillment_state_id, 'submit') == SUBMITTED   # allowed
+    assert Rule.state_allows(order, models.Order.fulfillment_state_id, 'ship') is None          # not from Started
+    assert Rule.state_allows(order, models.Order.fulfillment_state_id, 'fly') is None           # no such action
+    assert Rule.state_allows(get(green), models.Order.fulfillment_state_id, 'submit') == REVIEW  # condition true
+    assert Rule.state_allows(order, models.Order.payment_status, 'invoice') == 'Invoiced'       # a list of transitions
+    order = get(plain)
+    assert order.fulfillment_state_id == STARTED and order.fulfillment_action is None           # changed nothing
+    assert order not in session.dirty
+    act(plain, 'submit')
+    assert Rule.state_allows(get(plain), models.Order.fulfillment_state_id, 'expedite') is None  # condition false, no route
+    try:
+        Rule.state_allows(get(plain), models.Order.notes, 'submit')
+        assert False, "a column with no Rule.state should raise"
+    except Exception as e:
+        assert "no Rule.state is declared" in str(e), e
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

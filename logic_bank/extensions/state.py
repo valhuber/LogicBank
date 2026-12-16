@@ -81,6 +81,16 @@ def _install_action_attribute(on_class, action: str, state_column: str):
     setattr(on_class, action, prop)
 
 
+def state_allows(row, column, action: str, session=None):
+    """ Rule.state_allows: the state the action would change row's column to now (a value, so true in an if), or None """
+    rule_bank = RuleBank()
+    table_rules = rule_bank.orm_objects.get(type(row).__name__)
+    for rule in (table_rules.rules if table_rules else []):
+        if isinstance(rule, State) and rule.state_column == column.key:
+            return rule.allows(row, action, session)
+    raise Exception(f"Rule.state_allows: no Rule.state is declared for {type(row).__name__}.{column.key}")
+
+
 def _pick(cls, names: Sequence[str], what: str, given: str = None) -> str:
     if given:
         return given
@@ -159,6 +169,19 @@ class State(EarlyRowEvent):
             if self._holds(condition, logic_row):
                 return to, condition
         return None, None
+
+    def allows(self, row, action: str, session=None):
+        """ the state this action would change row to now, or None if it does not apply (Rule.state_allows) """
+        if session is None:
+            session = sqlalchemy.orm.object_session(row)
+        if session is None and not isinstance(self.transitions, (list, tuple)):
+            raise Exception(f"Rule.state_allows {self.table}.{self.state_column}: the row is in no session, "
+                            f"so its transitions table cannot be read")
+        logic_row = LogicRow(row=row, old_row=row, ins_upd_dlt="*", nest_level=0, a_session=session, row_sets=None)
+        current = getattr(row, self.state_column)
+        candidates = [t for t in self._rows(logic_row) if t[0] == current and t[1] == action]
+        to, _ = self._route(candidates, logic_row)
+        return to
 
     def _fail(self, logic_row: LogicRow, msg: str):
         row = logic_row.row

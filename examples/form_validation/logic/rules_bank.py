@@ -1,6 +1,6 @@
 from logic_bank.logic_bank import Rule
 from logic_bank.extensions.rule_extensions import RuleExtension
-from examples.form_validation.db.models import Shipment, Party
+from examples.form_validation.db.models import Shipment, Party, ShipmentAudit
 
 published = []   # after-flush events: must not run for a transaction whose collected constraints fail
 
@@ -20,6 +20,10 @@ def declare_logic():
     Rule.required(on=Party, any_of=[Party.fax, Party.email], when=lambda row: row.role == 'I')
     Rule.constraint(validate=Party, as_condition=lambda row: row.email is None or '@' in row.email,
                     error_msg="Party {row.name}: email {row.email} is not valid", collect=True)
+
+    RuleExtension.copy_row(copy_from=Shipment, copy_to=ShipmentAudit,                 # audit status changes (1.36.01)
+                           copy_when=lambda logic_row: logic_row.is_updated() and logic_row.are_attributes_changed([Shipment.status]),
+                           initialize_target=lambda target, source: setattr(target.row, "old_status", source.old_row.status))
 
     def publish(row, old_row, logic_row):
         published.append(row.id)
