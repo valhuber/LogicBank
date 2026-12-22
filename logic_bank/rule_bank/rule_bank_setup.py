@@ -16,7 +16,7 @@ from sqlalchemy.orm import mapper
 import logging
 
 __version__ = "1.36.02" \
-""  # copy_row calls initialize_target (audit old values)
+""  # docstring: Rule.state allows a direct change where a transition permits it
 ''' notes
 1.36.02 - fix docstring - client can update state directly.
 1.36.01 - RuleExtension.copy_row now calls initialize_target(target_logic_row, source_logic_row) after the like-named copy and before the insert. It was accepted and never called. Use it for audit columns the copy cannot fill, such as the old value (source_logic_row.old_row). Test: examples/form_validation test 8. Also Rule.state_allows(row, column, action): the state an action would change the row to now, or None (same transitions and conditions as Rule.state; changes nothing), for messages that must be kept when their action does not apply. Test: examples/state_transitions.
