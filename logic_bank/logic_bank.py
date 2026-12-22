@@ -520,10 +520,10 @@ class Rule:
 
             new state = the transition for (old state, action), chosen by its condition
 
-        - an action (a button, an API call, a message) changes the state; nothing else does
+        - an action (a button, an API call, a message) changes the state; so does setting the state directly, but
+          only where a transition allows that change (action None); any other change is rejected (a constraint failure)
         - the transitions are data (a transitions table, or a list), so adding a state or a route is a row, not code
-        - a new row starts in its initial state; setting the state directly needs a transition that allows it;
-          a state change with no transition is rejected (a constraint failure)
+        - a new row starts in its initial state
         - other rules read the state like any derived column (eg when_condition: entered Shipped)
 
         @see https://apilogicserver.github.io/Docs/Sample-Basic-States/ (a worked example: tables, rows, diagram)
