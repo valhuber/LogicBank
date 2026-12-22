@@ -524,7 +524,7 @@ class Rule:
           only where a transition allows that change (action None); any other change is rejected (a constraint failure)
         - the transitions are data (a transitions table, or a list), so adding a state or a route is a row, not code
         - a new row starts in its initial state
-        - other rules read the state like any derived column (eg when_condition: entered Shipped)
+        - the state is derived early (an early row event), so other rules read it like any derived column (eg when_condition: entered Shipped)
 
         @see https://apilogicserver.github.io/Docs/Sample-Basic-States/ (a worked example: tables, rows, diagram)
 
