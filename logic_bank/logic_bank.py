@@ -71,7 +71,7 @@ class LogicBank:
     @staticmethod
     def activate(session: session, activator: callable, constraint_event: callable = None,
                  aggregate_defaults: bool = False, all_defaults: bool = False,
-                 trans_update_locking: str = "ignored"):
+                 trans_update_locking: str = "ignored", log_context: callable = None):
         """
 
         #### Usage (e.g., als - highly recommended)
@@ -119,8 +119,16 @@ class LogicBank:
                 aggregate-root parent (with_for_update) when Rule.sum/Rule.count adjusts it, closing
                 a lost-update race under concurrent writers. No-op under SQLite (dialect drops the
                 clause). See internal_dev/locking_strategy.md (ApiLogicServer-src) for design rationale.
+            log_context: optional function, called when the logic log starts each phase of a transaction; what it
+                returns is shown on the "Logic Phase:" lines, to say who or what made the transaction:
+                    log_context=lambda: {"user": current_user_name()}     # a dict (shown as user=sam), or a str
+                    Logic Phase:    ROW LOGIC    (session=0x1a2b, user=sam) (sqlalchemy before_flush)
+                LogicBank does not know about security: it shows what the function returns. Return None or "" to
+                show nothing. An exception in the function is ignored (the log line shows log_context=?), so it
+                never breaks a transaction. (1.36.03)
         """
         rule_bank = rule_bank_setup.setup(session)
+        rule_bank.log_context = log_context
         if constraint_event is not None:
             rule_bank.constraint_event = constraint_event
         rule_bank.aggregate_defaults = aggregate_defaults

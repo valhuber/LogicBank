@@ -1,3 +1,4 @@
+import datetime
 from sqlalchemy.orm import session
 import logic_bank
 from logic_bank.exec_row_logic.logic_row import LogicRow
@@ -8,13 +9,30 @@ from logic_bank.rule_type.constraint import CommitConstraint
 from logic_bank.util import get_old_row, prt
 
 
+def session_info(a_session: session) -> str:
+    """ "session=0x..", plus the caller's log_context if any (LogicBank.activate, 1.36.03): who made the transaction """
+    result = f'session={str(hex(id(a_session)))}, at={datetime.datetime.now().strftime("%H:%M:%S.%f")[:-3]}'
+    from logic_bank.rule_bank.rule_bank import RuleBank
+    log_context = RuleBank().log_context
+    if log_context is not None:
+        try:
+            context = log_context()
+            if isinstance(context, dict):
+                context = ", ".join(f"{key}={value}" for key, value in context.items() if value is not None)
+            if context:
+                result += f', {context}'
+        except Exception:
+            result += ', log_context=?'     # never break a transaction for a log line
+    return result
+
+
 def before_commit(a_session: session):
     """
     Unused
         * not called for auto-commit transactions
         * called prior to before_flush
     """
-    # logic_bank.logic_logger.debug(f'\nLogic Phase:\t\tBEFORE COMMIT(session={str(hex(id(a_session)))})          \t\t\t\t\t\t')
+    # logic_bank.logic_logger.debug(f'\nLogic Phase:\t\tBEFORE COMMIT({session_info(a_session)})          \t\t\t\t\t\t')
 
 
 def after_soft_rollback(a_session: session, previous_transaction):
@@ -47,12 +65,12 @@ def before_flush(a_session: session, a_flush_context, an_instances):
     inserts = 0
     deletes = 0
     if 'processed_rows' in a_session.info:
-        logic_bank.logic_logger.debug(f'Logic Phase:\t\tROW LOGIC IGNORE RE-RAISE(session={str(hex(id(a_session)))}) (sqlalchemy before_flush)\t\t\t')
+        logic_bank.logic_logger.debug(f'Logic Phase:\t\tROW LOGIC IGNORE RE-RAISE({session_info(a_session)}) (sqlalchemy before_flush)\t\t\t')
         a_session.info.pop('processed_rows')
         a_session.info.pop('row_sets')
         # return
     
-    logic_bank.logic_logger.info(f'\nLogic Phase:\t\tROW LOGIC\t\t(session={str(hex(id(a_session)))}) (sqlalchemy before_flush)\t\t\t')
+    logic_bank.logic_logger.info(f'\nLogic Phase:\t\tROW LOGIC\t\t({session_info(a_session)}) (sqlalchemy before_flush)\t\t\t')
 
     row_sets = RowSets()  # type : RowSet
 
@@ -102,7 +120,7 @@ def before_flush(a_session: session, a_flush_context, an_instances):
     """
     Commit Logic Phase
     """
-    logic_bank.logic_logger.info(f'Logic Phase:\t\tCOMMIT LOGIC\t\t(session={str(hex(id(a_session)))})   \t\t\t\t\t\t\t\t\t\t')
+    logic_bank.logic_logger.info(f'Logic Phase:\t\tCOMMIT LOGIC\t\t({session_info(a_session)})   \t\t\t\t\t\t\t\t\t\t')
     processed_rows = dict.copy(row_sets.processed_logic_rows)  # set in LogicRow ctor
     for each_logic_row_key in processed_rows:
         each_logic_row : LogicRow = processed_rows[each_logic_row_key]
@@ -119,7 +137,7 @@ def before_flush(a_session: session, a_flush_context, an_instances):
     After_flush Logic Phase
     """
 def after_flush(a_session: session, a_flush_context):   #, an_instances):
-    logic_bank.logic_logger.info(f'Logic Phase:\t\tAFTER_FLUSH LOGIC\t(session={str(hex(id(a_session)))})   \t\t\t\t\t\t\t\t\t\t')
+    logic_bank.logic_logger.info(f'Logic Phase:\t\tAFTER_FLUSH LOGIC\t({session_info(a_session)})   \t\t\t\t\t\t\t\t\t\t')
 
     processed_rows = {}
     row_sets = RowSets()
@@ -179,7 +197,7 @@ def after_flush(a_session: session, a_flush_context):   #, an_instances):
                 # each_row_event.execute(each_logic_row)
         row_sets.print_used()
     row_sets.print_used()
-    logic_bank.logic_logger.info(f'\nLogic Phase:\t\tCOMPLETE(session={str(hex(id(a_session)))}))       \t')
+    logic_bank.logic_logger.info(f'\nLogic Phase:\t\tCOMPLETE\t\t\t({session_info(a_session)})       \t')
 
 def temp_debug(a_session, bug_explore, row_cache):
     """
