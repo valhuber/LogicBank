@@ -1,5 +1,7 @@
 import datetime
+from sqlalchemy import inspect
 from sqlalchemy.orm import session
+from sqlalchemy.orm.attributes import set_committed_value
 import logic_bank
 from logic_bank.exec_row_logic.logic_row import LogicRow
 from logic_bank.exec_trans_logic.row_sets import RowSets
@@ -24,6 +26,39 @@ def session_info(a_session: session) -> str:
         except Exception:
             result += ', log_context=?'     # never break a transaction for a log line
     return result
+
+
+def ignore_client_derivations(a_row, a_session: session, row_sets: RowSets):
+    """
+    A caller cannot alter a sum, count or formula: put back the old value, and log it (no error, as for inserts). 1.36.04.
+
+    Runs before any logic, while the only changes are the caller's: once rules run, a changed sum is an adjustment.
+    Not ignored: a formula that reads its own column, or has a when_condition; and Rule.copy (eg, edit a copied address).
+    """
+    state = inspect(a_row)
+    rules = rule_bank_withdraw.derivations_closed_to_callers(type(a_row).__name__)
+    ignored = []
+    for each_rule in rules:
+        if each_rule._column not in state.mapper.column_attrs:
+            continue                            # eg, a hybrid property: nothing stored
+        history = state.attrs[each_rule._column].history
+        if not history.added:
+            continue
+        if history.deleted:
+            old_value = history.deleted[0]
+        else:                                   # set on an expired row: SQLAlchemy has no old value, so read it
+            columns = state.mapper.primary_key
+            with a_session.no_autoflush:
+                old_value = a_session.query(getattr(type(a_row), each_rule._column)).filter(
+                    *[column == value for column, value in zip(columns, state.identity)]).scalar()
+        client_value = history.added[0]
+        if client_value != old_value:
+            set_committed_value(a_row, each_rule._column, old_value)
+            ignored.append(f'{each_rule._column} [{client_value}, kept {old_value}]')
+    if ignored:
+        logic_row = LogicRow(row=a_row, old_row=get_old_row(a_row, a_session), ins_upd_dlt="upd",
+                             nest_level=0, a_session=a_session, row_sets=row_sets)
+        logic_row.log(f'Ignored - client changes to derived attributes: {", ".join(ignored)}')
 
 
 def before_commit(a_session: session):
@@ -89,7 +124,10 @@ def before_flush(a_session: session, a_flush_context, an_instances):
     if bug_explore is not None:  # temp hack - order rows to explore bug (upd_order_reuse)
         temp_debug(a_session, bug_explore, row_sets)
     else:
-        for each_instance in a_session.dirty:
+        client_updates = list(a_session.dirty)
+        for each_instance in client_updates:            # all of them, before any logic adjusts one
+            ignore_client_derivations(each_instance, a_session, row_sets)
+        for each_instance in client_updates:
             old_row = get_old_row(each_instance, a_session)
             logic_row = LogicRow(row=each_instance, old_row=old_row, ins_upd_dlt="upd",
                                  nest_level=0, a_session=a_session, row_sets=row_sets)
@@ -106,6 +144,10 @@ def before_flush(a_session: session, a_flush_context, an_instances):
         # print("deleting")
     do_not_adjust_list = []
     for each_instance in a_session.deleted:
+        if row_sets.is_delete_run(each_instance):  # by logic_row.delete(row=), or a passive_deletes cascade
+            if each_instance in row_sets.deletes_run:
+                do_not_adjust_list.append(row_sets.deletes_run[each_instance])
+            continue
         logic_row = LogicRow(row=each_instance, old_row=None, ins_upd_dlt="dlt",
                              nest_level=0, a_session=a_session, row_sets=row_sets)
         deletes += 1

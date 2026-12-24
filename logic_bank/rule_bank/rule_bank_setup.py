@@ -15,9 +15,11 @@ from sqlalchemy.orm import session
 from sqlalchemy.orm import mapper
 import logging
 
-__version__ = "1.36.03" \
-""  # LogicBank.activate(log_context=): who made the transaction, and when, in the logic log
+__version__ = "1.36.04" \
+""  # callers cannot alter sums, counts, formulas; logic_row.delete(row=) in an event deletes the row
 ''' notes
+1.36.04 - A caller cannot alter a sum, count or formula column: on an update, the value sent is ignored (no error; the logic log says "Ignored - client changes to derived attributes"), as it already was on an insert. Was: the value was stored, and later adjustments built on it, so eg setting a balance to 0 dodged a credit limit. Still open to callers: a formula that reads its own column (row.x or default), a formula with a when_condition, and Rule.copy. Code that wrote these columns directly (not through logic) before a commit must stop: change what they derive from. Test: examples/derived_unalterable.
+1.36.04 - logic_row.delete(row=) in an event: runs the row's delete logic (parent sums and counts, and the rows SQLAlchemy cascades to), and deletes it. Was: ran INSERT logic, so it raised "Defaults apply only to new rows" (aggregate_defaults), or raised the parents' counts, and the row stayed. Works in row and commit events; the logic runs once. Also: deleting a parent whose passive_deletes children were loaded (or deleted with it) ran the children's delete logic twice, so their other parents' sums and counts were adjusted twice, with no error. Test: examples/event_delete.
 1.36.03 - LogicBank.activate(log_context=<function>): optional; its result (a dict shown as key=value, or a str) is appended to the "Logic Phase:" lines of the logic log, eg (session=0x1a2b, at=21:48:00.123, user=sam), to say who or what made the transaction (a user, an agent, a timer run). LogicBank stays unaware of security; an exception in the function is ignored (log_context=?). The "Logic Phase:" lines also show the time (at=). Design: GenAI-Logic internal_dev/logic/process_light/process_light_design.md (A.6, step 0).
 1.36.02 - fix docstring - client can update state directly.
 1.36.01 - RuleExtension.copy_row now calls initialize_target(target_logic_row, source_logic_row) after the like-named copy and before the insert. It was accepted and never called. Use it for audit columns the copy cannot fill, such as the old value (source_logic_row.old_row). Test: examples/form_validation test 8. Also Rule.state_allows(row, column, action): the state an action would change the row to now, or None (same transitions and conditions as Rule.state; changes nothing), for messages that must be kept when their action does not apply. Test: examples/state_transitions.

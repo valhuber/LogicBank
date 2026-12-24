@@ -1,3 +1,4 @@
+import re
 from typing import TypedDict, List
 
 import sqlalchemy
@@ -5,6 +6,7 @@ from sqlalchemy.orm import object_mapper
 
 from logic_bank.exec_row_logic.logic_row import LogicRow
 from logic_bank.rule_bank.rule_bank import RuleBank, TableRules
+from logic_bank.rule_type.aggregate import Aggregate
 from logic_bank.rule_type.constraint import Constraint
 from logic_bank.rule_type.derivation import Derivation
 from logic_bank.rule_type.copy import Copy
@@ -132,6 +134,30 @@ def get_formula_rules(class_name: str) -> list:
         if isinstance(each_rule, Formula):
             rules_list.append(each_rule)
     return rules_list
+
+
+def derivations_closed_to_callers(class_name: str) -> list:
+    """ the sum, count and formula rules whose column a caller cannot alter (see listeners.ignore_client_derivations)
+
+    A formula that reads its own column (eg, row.language or "en") takes the caller's value as input, and one with a
+    when_condition leaves the column to others between its edges: both stay open.
+    """
+    rule_bank = RuleBank()
+    if class_name not in rule_bank.orm_objects:
+        return []
+    closed = []
+    for each_rule in rule_bank.orm_objects[class_name].rules:
+        if isinstance(each_rule, Aggregate):
+            closed.append(each_rule)
+        elif isinstance(each_rule, Formula) and each_rule._when_condition is None:
+            if not hasattr(each_rule, "_reads_itself"):
+                column = re.escape(each_rule._column)
+                text = re.sub(r"(Rule\.formula\(\s*)?(derive\s*=\s*[\w.]+)|Rule\.formula\(\s*[\w.]+\s*,", "", each_rule.get_rule_text())
+                own = rf"\b(old_)?row\.{column}\b|\b{class_name}\.{column}\b|['\"]{column}['\"]"    # not row.product.price
+                each_rule._reads_itself = re.search(own, text) is not None
+            if not each_rule._reads_itself:
+                closed.append(each_rule)
+    return closed
 
 
 def is_attr_derived(class_name: str, attr_name: str) -> bool:

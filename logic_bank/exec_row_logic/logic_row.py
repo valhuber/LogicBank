@@ -532,6 +532,8 @@ class LogicRow:
                 if each_relationship.cascade.delete and each_relationship.passive_deletes:
                     child_rows = getattr(self.row, child_role_name)
                     for each_child_row in child_rows:
+                        if self.row_sets.is_delete_run(each_child_row):
+                            continue  # eg, the client deleted the child too, and it was processed first
                         old_child = self._make_copy(each_child_row)
                         each_child_logic_row = LogicRow(row=each_child_row,
                                                         old_row=old_child,
@@ -604,20 +606,10 @@ class LogicRow:
 
     def _get_derived_attributes(self) -> List[InstrumentedAttribute]:
         """
-            returns a list of derived attributes  FIXME remove old code
+            returns a list of derived attributes
 
-            Example:
-                def handle_all(logic_row: LogicRow):
-                    row = logic_row.row
-                    if logic_row.ins_upd_dlt == "ins" and hasattr(row, "CreatedOn"):
-                        row.CreatedOn = datetime.datetime.now()
-                        logic_row.log("early_row_event_all_classes - handle_all sets 'Created_on"'')
-
-                    if logic_row.nest_level == 0:  # client updates should not alter derivations
-                        derived_attributes = logic_row.get_derived_attributes()
-                        if logic_row.are_attributes_changed(derived_attributes):
-                            # NOTE: this does not trigger constraint_event registered in activate
-                            raise ConstraintException("One or more derived attributes are changed")
+            Not needed to protect them: client changes to sums, counts and formulas are ignored
+            (listeners.ignore_client_derivations, 1.36.04).
         """
         result_derived_attrs = []
         derivations = rule_bank_withdraw.rules_of_class(self, Derivation)
@@ -1555,19 +1547,32 @@ class LogicRow:
 
         Example
             row = sqlalchemy read
-            logic_row.delete(row=row, msg="my log message")
+            logic_row.delete(row=row, reason="my log message")
+
+        With row=, runs the row's delete logic (sums and counts of its parents are adjusted, also for the rows
+        SQLAlchemy cascades the delete to) and deletes it: do not also call session.delete(row).  The row must be
+        stored: for a row added in this transaction and not flushed, SQLAlchemy raises InvalidRequestError.
 
         Args:
             reason: message inserted to to logging
-            row: either a LogicRow, or a SQLAlchemy row
-            base: unused
-            deleting_along: RelationshipProperty (=> bypass adjustments)
+            row: a SQLAlchemy row to delete; omitted, runs the delete logic of this LogicRow (LogicBank internal use)
+            do_not_adjust_list: LogicRows of parents also being deleted (=> bypass adjustments)
         """
         if row is not None:
-            user_logic_row = self.user_row_update(row=row, ins_upd_dlt="ins")
-            user_logic_row.insert(reason=reason)
+            deleted_before = set(self.session.deleted)
+            self.session.delete(row)
+            cascaded = [each for each in self.session.deleted if each is not row and each not in deleted_before]
+            parents_deleted = []
+            for each_row in [row] + cascaded:
+                if self.row_sets.is_delete_run(each_row):
+                    continue  # eg, passive_deletes: _cascade_delete_children ran it
+                user_logic_row = self.user_row_update(row=each_row, ins_upd_dlt="dlt")
+                self.row_sets.processed_logic_rows[each_row] = user_logic_row  # a "dlt" row in the later phases
+                user_logic_row.delete(reason=reason or "event", do_not_adjust_list=parents_deleted)
+                parents_deleted.append(user_logic_row)
         else:
             self.reason = reason
+            self.row_sets.add_delete_run(self)
             self.log("Delete - " + reason)
             self.early_row_event_all_classes("Delete - " + reason)
             self._early_row_events()

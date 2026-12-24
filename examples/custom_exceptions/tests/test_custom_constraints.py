@@ -115,25 +115,17 @@ assert did_fail_as_expected, "custom constraint did not occur"
 
 
 """
-    Test 2 - Ensure clients do not update derived attributes (here, balance)
+    Test 2 - Clients cannot alter derived attributes (here, balance): ignored, without an error (1.36.04)
 """
 
 cust_alfki = session.query(models.Customer).filter(models.Customer.Id == "ALFKI").one()
-
-amount_total = 1000
+balance = cust_alfki.Balance
+assert balance != 0, "test requires a customer with a balance"
 
 cust_alfki.Balance = 0
+session.commit()
 
-did_fail_as_expected = False
-try:
-    session.commit()
-except ConstraintException as ce:
-    print("\nExpected constraint: " + str(ce))
-    session.rollback()
-    did_fail_as_expected = True
-except:
-    assert False, "Unexpected Exception Type"
-
-assert did_fail_as_expected, "custom constraint did not occur"
+session.expire_all()
+assert cust_alfki.Balance == balance, f"client altered the balance: {cust_alfki.Balance}, not {balance}"
 
 print("\nrun_customer_constraints, ran to completion\n\n")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 from typing import List, TypeVar, Dict
 
+from sqlalchemy import inspect
 from sqlalchemy.engine import base
 
 from logic_bank import logic_bank
@@ -26,6 +27,7 @@ class RowSets():
         self.rules_fired = set()
         self.client_inserts = {}  # dict, not set: keeps insertion order (issue #35) - set() iterates in hash order
         self.locked_parents = set()  # identity keys of parents already read with a lock in this flush (issue #36)
+        self.deletes_run = {}  # row -> LogicRow whose delete logic ran, so it runs once per row (1.36.04)
         self.constraint_failures = []  # collected constraint failures (collect=True, Rule.required): raised after row logic
 
     def add_processed_logic(self, logic_row: 'LogicRow'):
@@ -36,6 +38,15 @@ class RowSets():
         self.processed_rows.add(logic_row.row)
         if logic_row.row not in self.processed_logic_rows:
             self.processed_logic_rows[logic_row.row] = logic_row
+
+    def add_delete_run(self, logic_row: 'LogicRow'):
+        """ a row can be deleted by the client, an event, SQLAlchemy's cascade and LogicBank's (passive_deletes) """
+        self.deletes_run[logic_row.row] = logic_row
+
+    def is_delete_run(self, row: base) -> bool:
+        """ in this flush, or in an earlier one of this transaction (SQLAlchemy 2.1 autoflushes in session.delete, and
+        then queues the deleted children still in a loaded collection again) """
+        return row in self.deletes_run or inspect(row).was_deleted
 
     def add_submitted(self, row: base):
         self.submitted_row.add(row)

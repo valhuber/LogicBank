@@ -3,7 +3,6 @@ from datetime import datetime
 from logic_bank.exec_row_logic.logic_row import LogicRow
 from logic_bank.logic_bank import Rule
 from examples.custom_exceptions.db.models import Customer, Order, Payment, PaymentAllocation
-from logic_bank.util import ConstraintException
 
 
 def declare_logic():
@@ -26,10 +25,6 @@ def declare_logic():
             row.CreatedOn = datetime.datetime.now()
             logic_row.log("early_row_event_all_classes - handle_all sets 'Created_on"'')
 
-        if logic_row.nest_level == 0:  # client updates should not alter derivations
-            derived_attributes = logic_row._get_derived_attributes()
-            if logic_row.are_attributes_changed(derived_attributes):
-                # NOTE: this does not trigger constraint_event registered in activate
-                raise ConstraintException("One or more derived attributes are changed")
+        # client changes to derivations need no check here: LogicBank ignores them (1.36.04, examples/derived_unalterable)
 
     Rule.early_row_event_all_classes(early_row_event_all_classes=handle_all)
