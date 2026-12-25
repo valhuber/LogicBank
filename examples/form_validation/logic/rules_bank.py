@@ -15,6 +15,11 @@ def declare_logic():
     Rule.required(on=Shipment, columns=[Shipment.entry_location, Shipment.declared_value],
                   zero_is_empty=[Shipment.declared_value], when=on_submit)
 
+    Rule.count(derive=Shipment.party_count, as_count_of=Party)          # its adjustments re-check the Shipment
+    Rule.constraint(validate=Shipment, as_condition=lambda row: row.remarks != 'bad',
+                    error_msg="Remarks are not valid, with {row.party_count} parties", collect=True)
+
+    Rule.constraint(validate=Shipment, as_condition=lambda row: row.remarks != 'needs party' or row.party_count > 0, error_msg="A party is required", collect=True)
     Rule.required(on=Party, columns=[Party.name, Party.city, Party.country])
     Rule.required(on=Party, columns=[Party.state, Party.postal_code], when=lambda row: row.country in ('US', 'CA'))
     Rule.required(on=Party, any_of=[Party.fax, Party.email], when=lambda row: row.role == 'I')

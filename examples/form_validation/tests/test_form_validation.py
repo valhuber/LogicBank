@@ -134,4 +134,26 @@ session.commit()
 audits = session.query(models.ShipmentAudit).filter(models.ShipmentAudit.shipment_id == blank.id).order_by(models.ShipmentAudit.id).all()
 assert [(a.old_status, a.status) for a in audits] == [("DR", "SU"), ("SU", "DR")], [(a.old_status, a.status) for a in audits]
 
+print("\nTest 9 - collect: a row re-checked as its children adjust it reports a failure once, with the latest message (1.36.05)")
+def bad_with_parties():
+    bad = models.Shipment(remarks="bad")
+    bad.PartyList = [models.Party(name=f"P{i}", city="Lyon", country="FR", role='S') for i in range(2)]
+    session.add(bad)
+ce = failure(bad_with_parties)
+assert str(ce) == "Remarks are not valid, with 2 parties", str(ce)
+assert len(ce.failures) == 1 and set(ce.failures[0]) == {"class", "key", "constraint", "message", "error_attributes"}, ce.failures
+
+print("\nTest 10 - collect: the same failure on two rows is reported for each")
+def two_bad_parties():
+    for i in range(2):
+        session.add(models.Party(shipment_id=shipment_id, name="Same", city="Lyon", country="FR", role='S', email="nope"))
+ce = failure(two_bad_parties)
+assert len(ce.failures) == 2, ce.failures
+
+print("\nTest 11 - withdrawn: a check that fails before the children arrive, and passes after (1.36.05)")
+session.add(models.Shipment(remarks="needs party", PartyList=[models.Party(name="P", city="Lyon", country="FR", role='S')]))
+session.commit()
+ce = failure(lambda: session.add(models.Shipment(remarks="needs party")))
+assert str(ce) == "A party is required", str(ce)
+
 print("\nform_validation: all tests passed")

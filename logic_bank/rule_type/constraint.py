@@ -104,7 +104,7 @@ class AbstractConstraint(AbstractRule):
             value = eval_condition(self._as_condition, logic_row)  # (row) or (row, logic_row): 1.34.13
 
         if value:
-            pass
+            self._withdraw(logic_row)
         elif not value:
             AbstractRule.execute(self, logic_row)
             row = logic_row.row
@@ -115,15 +115,30 @@ class AbstractConstraint(AbstractRule):
         logic_row.log_engine(f'{type(self).__name__} END {str(self)} on {str(logic_row)}')
 
 
+    def _withdraw(self, logic_row: LogicRow):
+        """ passed: withdraw the failure collected on an earlier pass of this row (eg, an Order checked before its Items) """
+        if self._collect and logic_row.row_sets is not None:
+            failures = logic_row.row_sets.constraint_failures
+            for i, each in enumerate(failures):
+                if each["rule"] is self and each["logic_row"].row is logic_row.row:
+                    logic_row.log(f'{type(self).__name__} Failure withdrawn: {each["message"]}')
+                    del failures[i]
+                    return
+
     def _fail(self, logic_row: LogicRow, msg: str):
         """ a failure: collected (collect=True: recorded, raised once after row logic), or raised now """
         named = f" ({self.get_name()})" if self.get_name() is not None else ""
         if self._collect and logic_row.row_sets is not None:
             logic_row.log(f'{type(self).__name__} Failure (collected){named}: {msg}')
-            logic_row.row_sets.constraint_failures.append(
-                {"class": logic_row.name, "key": _row_key(logic_row), "constraint": self.get_name(), "message": msg,
-                 "error_attributes": [getattr(a, "key", str(a)) for a in (self.error_attributes or [])],
-                 "logic_row": logic_row})
+            failure = {"class": logic_row.name, "key": _row_key(logic_row), "constraint": self.get_name(), "message": msg,
+                       "error_attributes": [getattr(a, "key", str(a)) for a in (self.error_attributes or [])],
+                       "logic_row": logic_row, "rule": self}
+            failures = logic_row.row_sets.constraint_failures
+            for i, each in enumerate(failures):  # re-checked (eg, a child adjusted this row): keep the latest message
+                if each["rule"] is self and each["logic_row"].row is logic_row.row:
+                    failures[i] = failure
+                    return
+            failures.append(failure)
             return
         logic_row.log(f'{type(self).__name__} Failure{named}: {msg}')
         logic_row.row_sets.print_used()
@@ -152,6 +167,7 @@ def raise_collected_failures(row_sets) -> None:
     first.log(f'Constraint Failures (collected): {len(failures)}')
     for each in failures:
         each.pop("logic_row", None)
+        each.pop("rule", None)
     row_sets.constraint_failures = []
     row_sets.print_used()      # These Rules Fired: the collected constraints are listed, as a raised one is
     ll = RuleBank()
@@ -255,9 +271,11 @@ class Required(Constraint):
         if logic_row.ins_upd_dlt == "dlt":
             return
         if self._when is not None and not eval_condition(self._when, logic_row):
+            self._withdraw(logic_row)
             return
         missing = self.missing(logic_row)
         if not missing:
+            self._withdraw(logic_row)
             return
         AbstractRule.execute(self, logic_row)
         row = logic_row.row

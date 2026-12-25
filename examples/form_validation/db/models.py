@@ -27,6 +27,7 @@ class Shipment(Base):
     remarks = Column(String(100))
     declared_value = Column(Numeric(15, 2))
     location_label = Column(String(40))             # formula: reads entry_location (restored before formulas run)
+    party_count = Column(Integer, server_default="0")   # count: each Party insert re-checks the Shipment (1.36.05)
     PartyList = relationship("Party", back_populates="shipment")
     ShipmentAuditList = relationship("ShipmentAudit", back_populates="shipment")
 
